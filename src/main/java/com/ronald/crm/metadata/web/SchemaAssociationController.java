@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -56,8 +57,9 @@ public class SchemaAssociationController {
     }
 
     @DeleteMapping("/{internalName}")
-    public ResponseEntity<Void> delete(@PathVariable String internalName) {
-        schemaAssociationService.delete(internalName);
+    public ResponseEntity<Void> delete(@PathVariable String internalName,
+                                        @RequestParam(defaultValue = "false") boolean cascade) {
+        schemaAssociationService.delete(internalName, cascade);
         return ResponseEntity.noContent().build();
     }
 
@@ -75,7 +77,7 @@ public class SchemaAssociationController {
     @PostMapping("/batch/delete")
     public BatchResult<Void> batchDelete(@RequestBody List<String> internalNames) {
         return BatchExecutor.runPartialSuccess(internalNames, transactionManager, internalName -> {
-            schemaAssociationService.delete(internalName);
+            schemaAssociationService.delete(internalName, false);
             return null;
         });
     }

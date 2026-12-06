@@ -42,4 +42,10 @@ public class InstanceExistenceCheckerImpl implements InstanceExistenceChecker {
     public boolean hasEnumValueUsages(Long enumTypeDefinitionId, String itemValue) {
         return instancePropertyValueRepository.existsByEnumTypeDefinitionIdAndItemValue(enumTypeDefinitionId, itemValue);
     }
+
+    @Override
+    public void deleteAssociationLinks(Long schemaAssociationId) {
+        instanceAssociationRepository.deleteByAssociation(
+                entityManager.getReference(SchemaAssociation.class, schemaAssociationId));
+    }
 }

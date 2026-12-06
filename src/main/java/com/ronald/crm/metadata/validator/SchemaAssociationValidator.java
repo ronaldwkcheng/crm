@@ -41,9 +41,11 @@ public class SchemaAssociationValidator {
         }
     }
 
-    public void validateDelete(SchemaAssociation association) {
-        if (instanceExistenceChecker.hasAssociationLinks(association.getId())) {
-            throw new ConflictException("Cannot delete association '" + association.getInternalName() + "' while links exist");
+    public void validateDelete(SchemaAssociation association, boolean cascade) {
+        if (!cascade && instanceExistenceChecker.hasAssociationLinks(association.getId())) {
+            throw new ConflictException(
+                    "Cannot delete association '" + association.getInternalName()
+                            + "' while links exist (pass cascade=true to remove them first)");
         }
     }
 }

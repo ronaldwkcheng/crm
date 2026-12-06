@@ -51,7 +51,7 @@ type Mutation {
 
     createAssociation(input: SchemaAssociationInput!): SchemaAssociation!
     updateAssociation(internalName: String!, input: SchemaAssociationUpdateInput!): SchemaAssociation!
-    deleteAssociation(internalName: String!): Boolean!
+    deleteAssociation(internalName: String!, cascade: Boolean = false): Boolean!
 
     createInstance(schemaInternalName: String!, properties: JSON!): Instance!
     updateInstance(schemaInternalName: String!, id: ID!, properties: JSON!, version: Long!): Instance!
