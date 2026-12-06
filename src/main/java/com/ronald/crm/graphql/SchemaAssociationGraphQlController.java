@@ -39,8 +39,8 @@ public class SchemaAssociationGraphQlController {
     }
 
     @MutationMapping
-    public boolean deleteAssociation(@Argument String internalName) {
-        schemaAssociationService.delete(internalName);
+    public boolean deleteAssociation(@Argument String internalName, @Argument boolean cascade) {
+        schemaAssociationService.delete(internalName, cascade);
         return true;
     }
 }

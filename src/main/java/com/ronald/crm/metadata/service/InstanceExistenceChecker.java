@@ -14,4 +14,7 @@ public interface InstanceExistenceChecker {
     boolean hasAssociationLinks(Long schemaAssociationId);
 
     boolean hasEnumValueUsages(Long enumTypeDefinitionId, String itemValue);
+
+    /** Force-delete path: removes every InstanceAssociation link for this association ahead of deleting it. */
+    void deleteAssociationLinks(Long schemaAssociationId);
 }

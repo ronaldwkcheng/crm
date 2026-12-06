@@ -115,6 +115,36 @@ class GraphQlApiTest {
                 .andExpect(jsonPath("$.data.linkedInstances.content.length()", is(1)));
     }
 
+    @Test
+    void deletingAnAssociationWithLinksIsRejectedUnlessCascaded() throws Exception {
+        graphQl("mutation { createSchema(input: {displayName: \"Receipt\", internalName: \"receipt_graphql_cascade_test\"}) { id } }", null)
+                .andExpect(status().isOk());
+        graphQl("mutation { createAssociation(input: {displayName: \"Customer Receipts\", "
+                        + "internalName: \"customer_receipts_graphql_cascade_test\", sourceSchemaInternalName: \"customer\", "
+                        + "targetSchemaInternalName: \"receipt_graphql_cascade_test\", cardinality: ONE_TO_MANY, "
+                        + "bidirectional: false, forwardLabel: \"receipts\"}) { id } }", null)
+                .andExpect(status().isOk());
+
+        String customerId = createInstanceId(Map.of("firstName", "Rae", "lastName", "Receipts"), "customer");
+        String receiptId = createInstanceId(Map.of(), "receipt_graphql_cascade_test");
+        graphQl("mutation($id: ID!, $target: ID!) { linkInstances(schemaInternalName: \"customer\", id: $id, "
+                        + "associationInternalName: \"customer_receipts_graphql_cascade_test\", targetInstanceId: $target) }",
+                Map.of("id", customerId, "target", receiptId))
+                .andExpect(status().isOk());
+
+        graphQl("mutation { deleteAssociation(internalName: \"customer_receipts_graphql_cascade_test\") }", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("CONFLICT")));
+
+        graphQl("mutation { deleteAssociation(internalName: \"customer_receipts_graphql_cascade_test\", cascade: true) }", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deleteAssociation", is(true)));
+
+        graphQl("query { association(internalName: \"customer_receipts_graphql_cascade_test\") { id } }", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("NOT_FOUND")));
+    }
+
     private String createInstanceId(Map<String, Object> properties, String schemaInternalName) throws Exception {
         String createMutation = "mutation($props: JSON!) { createInstance(schemaInternalName: \"" + schemaInternalName
                 + "\", properties: $props) { id } }";

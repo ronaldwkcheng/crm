@@ -29,6 +29,7 @@ public class SchemaAssociationService {
     private final SchemaDefinitionService schemaDefinitionService;
     private final SchemaAssociationValidator schemaAssociationValidator;
     private final SchemaAssociationAssembler schemaAssociationAssembler;
+    private final InstanceExistenceChecker instanceExistenceChecker;
 
     @Caching(
             put = @CachePut(cacheNames = CacheNames.ASSOCIATIONS, key = "#result.internalName()"),
@@ -70,9 +71,12 @@ public class SchemaAssociationService {
             @CacheEvict(cacheNames = CacheNames.ASSOCIATIONS, key = "#internalName"),
             @CacheEvict(cacheNames = CacheNames.ASSOCIATION_LISTS, allEntries = true)
     })
-    public void delete(String internalName) {
+    public void delete(String internalName, boolean cascade) {
         SchemaAssociation association = findByInternalNameOrThrow(internalName);
-        schemaAssociationValidator.validateDelete(association);
+        schemaAssociationValidator.validateDelete(association, cascade);
+        if (cascade) {
+            instanceExistenceChecker.deleteAssociationLinks(association.getId());
+        }
         schemaAssociationRepository.delete(association);
     }
 

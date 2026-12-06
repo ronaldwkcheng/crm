@@ -218,8 +218,8 @@ Base path: `/api/metadata/associations`
 | GET | `/` | — | paginated list |
 | GET | `/{internalName}` | — | |
 | PUT | `/{internalName}` | `SchemaAssociationUpdateRequest` | `displayName`, `summary`, `description`, `forwardLabel`, `inverseLabel?`, `version` — source/target schema and cardinality are immutable |
-| DELETE | `/{internalName}` | — | 409 if any instance links exist |
-| POST | `/batch/{create,update,delete}` | — | same batch pattern |
+| DELETE | `/{internalName}?cascade=false` | — | 409 if any instance links exist; `cascade=true` removes them first instead of blocking |
+| POST | `/batch/{create,update,delete}` | — | same batch pattern (batch delete does not cascade) |
 
 Example — Customer "orders" Order, Order "is ordered by" Customer:
 
