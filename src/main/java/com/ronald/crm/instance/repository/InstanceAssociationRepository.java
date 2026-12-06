@@ -18,6 +18,8 @@ public interface InstanceAssociationRepository extends JpaRepository<InstanceAss
 
     boolean existsByAssociation(SchemaAssociation association);
 
+    boolean existsBySourceInstanceOrTargetInstance(SchemaInstance sourceInstance, SchemaInstance targetInstance);
+
     long countByAssociationAndSourceInstance(SchemaAssociation association, SchemaInstance sourceInstance);
 
     long countByAssociationAndTargetInstance(SchemaAssociation association, SchemaInstance targetInstance);
