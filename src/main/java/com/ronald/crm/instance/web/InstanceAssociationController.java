@@ -8,6 +8,8 @@ import com.ronald.crm.instance.web.dto.InstanceResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -27,9 +29,9 @@ public class InstanceAssociationController {
     private final PlatformTransactionManager transactionManager;
 
     @GetMapping
-    public List<InstanceResponse> list(@PathVariable String schemaInternalName, @PathVariable Long id,
-                                        @PathVariable String associationInternalName) {
-        return instanceAssociationService.listLinked(schemaInternalName, id, associationInternalName);
+    public Page<InstanceResponse> list(@PathVariable String schemaInternalName, @PathVariable Long id,
+                                        @PathVariable String associationInternalName, Pageable pageable) {
+        return instanceAssociationService.listLinked(schemaInternalName, id, associationInternalName, pageable);
     }
 
     @PostMapping

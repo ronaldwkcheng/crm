@@ -293,7 +293,7 @@ Base path: `/api/data/{schemaInternalName}/instances/{id}/associations/{associat
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/` | — | linked instances in the direction implied by `{id}`'s schema |
+| GET | `/` | — | paged linked instances (`page`/`size` query params) in the direction implied by `{id}`'s schema |
 | POST | `/` | `{ "targetInstanceId": n }` | links; cardinality (1-1 / 1-*) is enforced |
 | DELETE | `/{targetInstanceId}` | — | unlinks |
 | POST | `/batch/link` | `number[]` | |

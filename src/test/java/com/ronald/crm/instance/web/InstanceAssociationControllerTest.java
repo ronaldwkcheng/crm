@@ -65,6 +65,44 @@ class InstanceAssociationControllerTest {
     }
 
     @Test
+    void linkedInstancesAreReturnedAsAPageThatCanBeSizedAndAdvanced() throws Exception {
+        mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new SchemaDefinitionCreateRequest("Tag", "tag_pagination_test", null, null))))
+                .andExpect(status().isCreated());
+
+        SchemaAssociationCreateRequest createAssociation = new SchemaAssociationCreateRequest(
+                "Customer Tags", "customer_tags_pagination_test", null, null,
+                "customer", "tag_pagination_test", AssociationCardinality.MANY_TO_MANY, false,
+                "tags", null);
+        mockMvc.perform(post("/api/metadata/associations").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createAssociation)))
+                .andExpect(status().isCreated());
+
+        long customerId = createInstance("customer", Map.of("firstName", "Pat", "lastName", "Patron"));
+        for (int i = 0; i < 3; i++) {
+            long tagId = createInstance("tag_pagination_test", Map.of());
+            mockMvc.perform(post("/api/data/customer/instances/" + customerId
+                            + "/associations/customer_tags_pagination_test")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new InstanceAssociationLinkRequest(tagId))))
+                    .andExpect(status().isNoContent());
+        }
+
+        mockMvc.perform(get("/api/data/customer/instances/" + customerId
+                        + "/associations/customer_tags_pagination_test").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.totalElements", is(3)))
+                .andExpect(jsonPath("$.totalPages", is(2)));
+
+        mockMvc.perform(get("/api/data/customer/instances/" + customerId
+                        + "/associations/customer_tags_pagination_test").param("size", "2").param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)));
+    }
+
+    @Test
     void deletingASchemaReferencedByAnAssociationIsRejected() throws Exception {
         mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
@@ -110,13 +148,13 @@ class InstanceAssociationControllerTest {
 
         mockMvc.perform(get("/api/data/customer/instances/" + manager + "/associations/reports_to_self_assoc_test"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id", is((int) report)));
+                .andExpect(jsonPath("$.content[0].id", is((int) report)));
 
         // From the report's side, the path again resolves as "forward" (source), not "reverse" (target),
         // because resolveContext matches sourceSchema before checking the bidirectional/target branch.
         mockMvc.perform(get("/api/data/customer/instances/" + report + "/associations/reports_to_self_assoc_test"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$.content", hasSize(0)));
     }
 
     private long createInstance(String schemaInternalName, Map<String, Object> properties) throws Exception {

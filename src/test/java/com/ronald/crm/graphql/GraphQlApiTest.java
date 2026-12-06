@@ -88,6 +88,43 @@ class GraphQlApiTest {
     }
 
     @Test
+    void linksInstancesAndPaginatesLinkedInstancesQuery() throws Exception {
+        graphQl("mutation { createSchema(input: {displayName: \"Note\", internalName: \"note_graphql_assoc_test\"}) { id } }", null)
+                .andExpect(status().isOk());
+        graphQl("mutation { createAssociation(input: {displayName: \"Customer Notes\", "
+                        + "internalName: \"customer_notes_graphql_assoc_test\", sourceSchemaInternalName: \"customer\", "
+                        + "targetSchemaInternalName: \"note_graphql_assoc_test\", cardinality: ONE_TO_MANY, "
+                        + "bidirectional: false, forwardLabel: \"notes\"}) { id } }", null)
+                .andExpect(status().isOk());
+
+        String customerId = createInstanceId(
+                Map.of("firstName", "Ada", "lastName", "Lovelace"), "customer");
+        String noteOneId = createInstanceId(Map.of(), "note_graphql_assoc_test");
+        String noteTwoId = createInstanceId(Map.of(), "note_graphql_assoc_test");
+
+        String linkMutation = "mutation($id: ID!, $target: ID!) { linkInstances(schemaInternalName: \"customer\", id: $id, "
+                + "associationInternalName: \"customer_notes_graphql_assoc_test\", targetInstanceId: $target) }";
+        graphQl(linkMutation, Map.of("id", customerId, "target", noteOneId)).andExpect(status().isOk());
+        graphQl(linkMutation, Map.of("id", customerId, "target", noteTwoId)).andExpect(status().isOk());
+
+        String linkedQuery = "query($id: ID!) { linkedInstances(schemaInternalName: \"customer\", id: $id, "
+                + "associationInternalName: \"customer_notes_graphql_assoc_test\", size: 1) { totalElements content { id } } }";
+        graphQl(linkedQuery, Map.of("id", customerId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.linkedInstances.totalElements", is(2)))
+                .andExpect(jsonPath("$.data.linkedInstances.content.length()", is(1)));
+    }
+
+    private String createInstanceId(Map<String, Object> properties, String schemaInternalName) throws Exception {
+        String createMutation = "mutation($props: JSON!) { createInstance(schemaInternalName: \"" + schemaInternalName
+                + "\", properties: $props) { id } }";
+        String response = graphQl(createMutation, Map.of("props", properties))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return com.jayway.jsonpath.JsonPath.read(response, "$.data.createInstance.id").toString();
+    }
+
+    @Test
     void creatingDuplicateSchemaInternalNameIsReportedAsAConflictError() throws Exception {
         graphQl("mutation { createSchema(input: {displayName: \"Customer\", internalName: \"customer\"}) { id } }", null)
                 .andExpect(status().isOk())

@@ -1,9 +1,10 @@
 package com.ronald.crm.graphql;
 
+import com.ronald.crm.graphql.dto.PageDto;
 import com.ronald.crm.instance.service.InstanceAssociationService;
 import com.ronald.crm.instance.web.dto.InstanceResponse;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.MutationMapping;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
@@ -16,9 +17,11 @@ public class InstanceAssociationGraphQlController {
     private final InstanceAssociationService instanceAssociationService;
 
     @QueryMapping
-    public List<InstanceResponse> linkedInstances(@Argument String schemaInternalName, @Argument Long id,
-                                                   @Argument String associationInternalName) {
-        return instanceAssociationService.listLinked(schemaInternalName, id, associationInternalName);
+    public PageDto<InstanceResponse> linkedInstances(@Argument String schemaInternalName, @Argument Long id,
+                                                      @Argument String associationInternalName,
+                                                      @Argument int page, @Argument int size) {
+        return PageDto.of(instanceAssociationService.listLinked(
+                schemaInternalName, id, associationInternalName, PageRequest.of(page, size)));
     }
 
     @MutationMapping
