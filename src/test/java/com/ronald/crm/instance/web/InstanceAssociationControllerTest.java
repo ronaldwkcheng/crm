@@ -123,12 +123,11 @@ class InstanceAssociationControllerTest {
 
     /**
      * A self-referencing association's path (schemaInternalName + associationInternalName) can't tell
-     * which side the caller means, since source and target are the same schema: resolveContext always
-     * matches the sourceSchema branch first, so navigation is forward-only even when bidirectional.
-     * This pins down that known limitation rather than silently depending on unspecified behavior.
+     * which side the caller means on its own, since source and target are the same schema: an explicit
+     * direction query param resolves the ambiguity, and is required when both sides would otherwise match.
      */
     @Test
-    void selfReferencingBidirectionalAssociationOnlyNavigatesForward() throws Exception {
+    void selfReferencingBidirectionalAssociationRequiresExplicitDirection() throws Exception {
         SchemaAssociationCreateRequest createAssociation = new SchemaAssociationCreateRequest(
                 "Reports To", "reports_to_self_assoc_test", null, null,
                 "customer", "customer", AssociationCardinality.ONE_TO_MANY, true,
@@ -140,21 +139,33 @@ class InstanceAssociationControllerTest {
         long manager = createInstance("customer", Map.of("firstName", "Mia", "lastName", "Manager"));
         long report = createInstance("customer", Map.of("firstName", "Rae", "lastName", "Report"));
 
-        mockMvc.perform(post("/api/data/customer/instances/" + manager
-                        + "/associations/reports_to_self_assoc_test")
+        // Ambiguous: both "customer" sides of this association match, and no direction was given.
+        mockMvc.perform(post("/api/data/customer/instances/" + manager + "/associations/reports_to_self_assoc_test")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceAssociationLinkRequest(report))))
+                .andExpect(status().isBadRequest());
+
+        // direction=FORWARD from the manager's path links manager -> report ("direct reports").
+        mockMvc.perform(post("/api/data/customer/instances/" + manager + "/associations/reports_to_self_assoc_test")
+                        .param("direction", "FORWARD")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new InstanceAssociationLinkRequest(report))))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/api/data/customer/instances/" + manager + "/associations/reports_to_self_assoc_test"))
+        mockMvc.perform(get("/api/data/customer/instances/" + manager + "/associations/reports_to_self_assoc_test")
+                        .param("direction", "FORWARD"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id", is((int) report)));
 
-        // From the report's side, the path again resolves as "forward" (source), not "reverse" (target),
-        // because resolveContext matches sourceSchema before checking the bidirectional/target branch.
-        mockMvc.perform(get("/api/data/customer/instances/" + report + "/associations/reports_to_self_assoc_test"))
+        // direction=INVERSE from the report's own path navigates "reports to" back to the manager.
+        mockMvc.perform(get("/api/data/customer/instances/" + report + "/associations/reports_to_self_assoc_test")
+                        .param("direction", "INVERSE"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content", hasSize(0)));
+                .andExpect(jsonPath("$.content[0].id", is((int) manager)));
+
+        // Listing without a direction remains ambiguous too.
+        mockMvc.perform(get("/api/data/customer/instances/" + manager + "/associations/reports_to_self_assoc_test"))
+                .andExpect(status().isBadRequest());
     }
 
     private long createInstance(String schemaInternalName, Map<String, Object> properties) throws Exception {

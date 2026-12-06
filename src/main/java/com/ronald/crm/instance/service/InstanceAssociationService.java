@@ -8,6 +8,7 @@ import com.ronald.crm.instance.domain.SchemaInstance;
 import com.ronald.crm.instance.repository.InstanceAssociationRepository;
 import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
 import com.ronald.crm.instance.repository.SchemaInstanceRepository;
+import com.ronald.crm.instance.web.dto.AssociationDirection;
 import com.ronald.crm.instance.web.dto.InstanceResponse;
 import com.ronald.crm.metadata.domain.AssociationCardinality;
 import com.ronald.crm.metadata.domain.SchemaAssociation;
@@ -32,10 +33,11 @@ public class InstanceAssociationService {
     private final InstancePropertyValueRepository instancePropertyValueRepository;
     private final InstancePropertyValueMapper instancePropertyValueMapper;
 
-    public void link(String schemaInternalName, Long instanceId, String associationInternalName, Long counterpartInstanceId) {
+    public void link(String schemaInternalName, Long instanceId, String associationInternalName, Long counterpartInstanceId,
+                      AssociationDirection direction) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance pathInstance = findInstance(schema, instanceId);
-        AssociationContext ctx = resolveContext(schema, associationInternalName);
+        AssociationContext ctx = resolveContext(schema, associationInternalName, direction);
         SchemaInstance counterpart = findInstance(ctx.counterpartSchema(), counterpartInstanceId);
 
         SchemaInstance dbSource = ctx.forward() ? pathInstance : counterpart;
@@ -53,10 +55,11 @@ public class InstanceAssociationService {
         instanceAssociationRepository.save(link);
     }
 
-    public void unlink(String schemaInternalName, Long instanceId, String associationInternalName, Long counterpartInstanceId) {
+    public void unlink(String schemaInternalName, Long instanceId, String associationInternalName, Long counterpartInstanceId,
+                        AssociationDirection direction) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance pathInstance = findInstance(schema, instanceId);
-        AssociationContext ctx = resolveContext(schema, associationInternalName);
+        AssociationContext ctx = resolveContext(schema, associationInternalName, direction);
         SchemaInstance counterpart = findInstance(ctx.counterpartSchema(), counterpartInstanceId);
 
         SchemaInstance dbSource = ctx.forward() ? pathInstance : counterpart;
@@ -68,10 +71,10 @@ public class InstanceAssociationService {
 
     @Transactional(readOnly = true)
     public Page<InstanceResponse> listLinked(String schemaInternalName, Long instanceId, String associationInternalName,
-                                              Pageable pageable) {
+                                              Pageable pageable, AssociationDirection direction) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance pathInstance = findInstance(schema, instanceId);
-        AssociationContext ctx = resolveContext(schema, associationInternalName);
+        AssociationContext ctx = resolveContext(schema, associationInternalName, direction);
 
         Page<InstanceAssociation> links = ctx.forward()
                 ? instanceAssociationRepository.findByAssociationAndSourceInstance(ctx.association(), pathInstance, pageable)
@@ -81,12 +84,36 @@ public class InstanceAssociationService {
                 .map(counterpart -> toResponse(ctx.counterpartSchema(), counterpart));
     }
 
-    private AssociationContext resolveContext(SchemaDefinition schema, String associationInternalName) {
+    private AssociationContext resolveContext(SchemaDefinition schema, String associationInternalName, AssociationDirection direction) {
         SchemaAssociation association = schemaAssociationService.findByInternalNameOrThrow(associationInternalName);
-        if (association.getSourceSchema().getId().equals(schema.getId())) {
+        boolean sourceMatches = association.getSourceSchema().getId().equals(schema.getId());
+        boolean targetMatches = association.isBidirectional() && association.getTargetSchema().getId().equals(schema.getId());
+
+        if (direction == AssociationDirection.FORWARD) {
+            if (!sourceMatches) {
+                throw new ValidationException("direction=FORWARD requires schema '" + schema.getInternalName()
+                        + "' to be the source of association '" + associationInternalName + "'");
+            }
             return new AssociationContext(association, association.getTargetSchema(), true);
         }
-        if (association.isBidirectional() && association.getTargetSchema().getId().equals(schema.getId())) {
+        if (direction == AssociationDirection.INVERSE) {
+            if (!targetMatches) {
+                throw new ValidationException("direction=INVERSE requires association '" + associationInternalName
+                        + "' to be bidirectional with schema '" + schema.getInternalName() + "' as its target");
+            }
+            return new AssociationContext(association, association.getSourceSchema(), false);
+        }
+
+        // No explicit direction: auto-detect from the schema's role, unless that role is ambiguous
+        // (a self-referencing bidirectional association matches both sides at once).
+        if (sourceMatches && targetMatches) {
+            throw new ValidationException("Association '" + associationInternalName
+                    + "' is self-referencing and bidirectional; specify direction=FORWARD or direction=INVERSE");
+        }
+        if (sourceMatches) {
+            return new AssociationContext(association, association.getTargetSchema(), true);
+        }
+        if (targetMatches) {
             return new AssociationContext(association, association.getSourceSchema(), false);
         }
         throw new ValidationException(

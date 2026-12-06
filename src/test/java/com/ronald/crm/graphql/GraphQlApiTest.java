@@ -116,6 +116,36 @@ class GraphQlApiTest {
     }
 
     @Test
+    void selfReferencingBidirectionalAssociationNeedsDirectionToDisambiguate() throws Exception {
+        graphQl("mutation { createAssociation(input: {displayName: \"Reports To\", "
+                        + "internalName: \"reports_to_graphql_self_assoc_test\", sourceSchemaInternalName: \"customer\", "
+                        + "targetSchemaInternalName: \"customer\", cardinality: ONE_TO_MANY, bidirectional: true, "
+                        + "forwardLabel: \"direct reports\", inverseLabel: \"reports to\"}) { id } }", null)
+                .andExpect(status().isOk());
+
+        String manager = createInstanceId(Map.of("firstName", "Mia", "lastName", "Manager"), "customer");
+        String report = createInstanceId(Map.of("firstName", "Rae", "lastName", "Report"), "customer");
+
+        String ambiguousLink = "mutation($id: ID!, $target: ID!) { linkInstances(schemaInternalName: \"customer\", id: $id, "
+                + "associationInternalName: \"reports_to_graphql_self_assoc_test\", targetInstanceId: $target) }";
+        graphQl(ambiguousLink, Map.of("id", manager, "target", report))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("BAD_REQUEST")));
+
+        String forwardLink = "mutation($id: ID!, $target: ID!) { linkInstances(schemaInternalName: \"customer\", id: $id, "
+                + "associationInternalName: \"reports_to_graphql_self_assoc_test\", targetInstanceId: $target, direction: FORWARD) }";
+        graphQl(forwardLink, Map.of("id", manager, "target", report)).andExpect(status().isOk());
+
+        String inverseQuery = "query($id: ID!) { linkedInstances(schemaInternalName: \"customer\", id: $id, "
+                + "associationInternalName: \"reports_to_graphql_self_assoc_test\", direction: INVERSE) { content { id } } }";
+        String inverseResponse = graphQl(inverseQuery, Map.of("id", report))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String linkedId = com.jayway.jsonpath.JsonPath.read(inverseResponse, "$.data.linkedInstances.content[0].id").toString();
+        org.junit.jupiter.api.Assertions.assertEquals(manager, linkedId);
+    }
+
+    @Test
     void deletingAnAssociationWithLinksIsRejectedUnlessCascaded() throws Exception {
         graphQl("mutation { createSchema(input: {displayName: \"Receipt\", internalName: \"receipt_graphql_cascade_test\"}) { id } }", null)
                 .andExpect(status().isOk());

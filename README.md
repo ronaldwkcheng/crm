@@ -291,17 +291,23 @@ Response is a list of `{ "groupValue": ..., "aggregateValue": ... }` rows.
 
 Base path: `/api/data/{schemaInternalName}/instances/{id}/associations/{associationInternalName}`
 
+All four endpoints take an optional `direction` query param (`FORWARD` or `INVERSE`).
+
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/` | — | paged linked instances (`page`/`size` query params) in the direction implied by `{id}`'s schema |
-| POST | `/` | `{ "targetInstanceId": n }` | links; cardinality (1-1 / 1-*) is enforced |
-| DELETE | `/{targetInstanceId}` | — | unlinks |
-| POST | `/batch/link` | `number[]` | |
-| POST | `/batch/unlink` | `number[]` | |
+| GET | `/?direction=` | — | paged linked instances (`page`/`size` query params) in the direction implied by `{id}`'s schema |
+| POST | `/?direction=` | `{ "targetInstanceId": n }` | links; cardinality (1-1 / 1-*) is enforced |
+| DELETE | `/{targetInstanceId}?direction=` | — | unlinks |
+| POST | `/batch/link?direction=` | `number[]` | |
+| POST | `/batch/unlink?direction=` | `number[]` | |
 
 For a `bidirectional` association, both the source and target schema's instance path can
 navigate it by the same `associationInternalName`; for a one-directional association, only
-the source schema's instance path can.
+the source schema's instance path can. `direction` is normally inferred from `{id}`'s schema and
+can be omitted — except for a **self-referencing bidirectional** association (source and target
+schema are the same), where it's required: `FORWARD` navigates source→target (e.g. "direct
+reports"), `INVERSE` navigates target→source (e.g. "reports to"). Omitting it in that case is a
+400, since the schema alone can't tell which side was meant.
 
 ## GraphQL API
 
