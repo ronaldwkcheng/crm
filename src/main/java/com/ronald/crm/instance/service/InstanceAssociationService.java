@@ -14,8 +14,9 @@ import com.ronald.crm.metadata.domain.SchemaAssociation;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.metadata.service.SchemaAssociationService;
 import com.ronald.crm.metadata.service.SchemaDefinitionService;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,19 +67,18 @@ public class InstanceAssociationService {
     }
 
     @Transactional(readOnly = true)
-    public List<InstanceResponse> listLinked(String schemaInternalName, Long instanceId, String associationInternalName) {
+    public Page<InstanceResponse> listLinked(String schemaInternalName, Long instanceId, String associationInternalName,
+                                              Pageable pageable) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance pathInstance = findInstance(schema, instanceId);
         AssociationContext ctx = resolveContext(schema, associationInternalName);
 
-        List<InstanceAssociation> links = ctx.forward()
-                ? instanceAssociationRepository.findByAssociationAndSourceInstance(ctx.association(), pathInstance)
-                : instanceAssociationRepository.findByAssociationAndTargetInstance(ctx.association(), pathInstance);
+        Page<InstanceAssociation> links = ctx.forward()
+                ? instanceAssociationRepository.findByAssociationAndSourceInstance(ctx.association(), pathInstance, pageable)
+                : instanceAssociationRepository.findByAssociationAndTargetInstance(ctx.association(), pathInstance, pageable);
 
-        return links.stream()
-                .map(link -> ctx.forward() ? link.getTargetInstance() : link.getSourceInstance())
-                .map(counterpart -> toResponse(ctx.counterpartSchema(), counterpart))
-                .toList();
+        return links.map(link -> ctx.forward() ? link.getTargetInstance() : link.getSourceInstance())
+                .map(counterpart -> toResponse(ctx.counterpartSchema(), counterpart));
     }
 
     private AssociationContext resolveContext(SchemaDefinition schema, String associationInternalName) {

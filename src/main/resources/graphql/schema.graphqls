@@ -23,7 +23,13 @@ type Query {
         size: Int = 20
     ): InstancePage!
     instanceReport(schemaInternalName: String!, input: InstanceReportInput!): [InstanceReportRow!]!
-    linkedInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!): [Instance!]!
+    linkedInstances(
+        schemaInternalName: String!
+        id: ID!
+        associationInternalName: String!
+        page: Int = 0
+        size: Int = 20
+    ): InstancePage!
 }
 
 type Mutation {
