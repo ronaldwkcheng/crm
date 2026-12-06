@@ -3,6 +3,7 @@ package com.ronald.crm.metadata.validator;
 import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.DuplicateInternalNameException;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
+import com.ronald.crm.metadata.repository.SchemaAssociationRepository;
 import com.ronald.crm.metadata.repository.SchemaDefinitionRepository;
 import com.ronald.crm.metadata.service.InstanceExistenceChecker;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
 public class SchemaDefinitionValidator {
 
     private final SchemaDefinitionRepository schemaDefinitionRepository;
+    private final SchemaAssociationRepository schemaAssociationRepository;
     private final InstanceExistenceChecker instanceExistenceChecker;
 
     public void validateCreate(SchemaDefinitionCreateRequest request) {
@@ -32,6 +34,10 @@ public class SchemaDefinitionValidator {
     public void validateDelete(SchemaDefinition schema) {
         if (instanceExistenceChecker.hasInstances(schema.getId())) {
             throw new ConflictException("Cannot delete schema '" + schema.getInternalName() + "' while instances exist");
+        }
+        if (schemaAssociationRepository.existsBySourceSchemaOrTargetSchema(schema, schema)) {
+            throw new ConflictException(
+                    "Cannot delete schema '" + schema.getInternalName() + "' while associations reference it");
         }
     }
 }

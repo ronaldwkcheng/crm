@@ -1,8 +1,10 @@
 package com.ronald.crm.instance.service;
 
+import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.instance.domain.InstancePropertyValue;
 import com.ronald.crm.instance.domain.SchemaInstance;
+import com.ronald.crm.instance.repository.InstanceAssociationRepository;
 import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
 import com.ronald.crm.instance.repository.SchemaInstanceRepository;
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
@@ -31,6 +33,7 @@ public class InstanceService {
 
     private final SchemaInstanceRepository schemaInstanceRepository;
     private final InstancePropertyValueRepository instancePropertyValueRepository;
+    private final InstanceAssociationRepository instanceAssociationRepository;
     private final SchemaPropertyRepository schemaPropertyRepository;
     private final SchemaDefinitionService schemaDefinitionService;
     private final InstanceValidationService instanceValidationService;
@@ -112,6 +115,9 @@ public class InstanceService {
     public void delete(String schemaInternalName, Long id) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance instance = findOrThrow(schema, id);
+        if (instanceAssociationRepository.existsBySourceInstanceOrTargetInstance(instance, instance)) {
+            throw new ConflictException("Cannot delete instance " + id + " while associations link to it");
+        }
         instancePropertyValueRepository.deleteByInstance(instance);
         schemaInstanceRepository.delete(instance);
     }

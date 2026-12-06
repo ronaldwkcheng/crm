@@ -1,0 +1,35 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-01-schema-association-fk-indexes
+      author: ronald
+      changes:
+        # existsBySourceSchemaOrTargetSchema (SchemaDefinitionValidator.validateDelete): each side of the
+        # OR needs its own index since neither column leads a composite key on this table.
+        - createIndex:
+            indexName: ix_schema_association_source
+            tableName: schema_association
+            columns:
+              - column: { name: source_schema_id }
+        - createIndex:
+            indexName: ix_schema_association_target
+            tableName: schema_association
+            columns:
+              - column: { name: target_schema_id }
+
+  - changeSet:
+      id: 004-02-instance-association-fk-indexes
+      author: ronald
+      changes:
+        # existsBySourceInstanceOrTargetInstance (InstanceService.delete): both existing indexes on this
+        # table are led by association_id, which this lookup doesn't filter on, so each side of the OR
+        # needs its own single-column index.
+        - createIndex:
+            indexName: ix_instance_association_source_instance
+            tableName: instance_association
+            columns:
+              - column: { name: source_instance_id }
+        - createIndex:
+            indexName: ix_instance_association_target_instance
+            tableName: instance_association
+            columns:
+              - column: { name: target_instance_id }
