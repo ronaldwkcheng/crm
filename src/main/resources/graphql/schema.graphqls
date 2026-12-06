@@ -27,6 +27,7 @@ type Query {
         schemaInternalName: String!
         id: ID!
         associationInternalName: String!
+        direction: AssociationDirection
         page: Int = 0
         size: Int = 20
     ): InstancePage!
@@ -57,8 +58,8 @@ type Mutation {
     updateInstance(schemaInternalName: String!, id: ID!, properties: JSON!, version: Long!): Instance!
     deleteInstance(schemaInternalName: String!, id: ID!): Boolean!
 
-    linkInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!, targetInstanceId: ID!): Boolean!
-    unlinkInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!, targetInstanceId: ID!): Boolean!
+    linkInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!, targetInstanceId: ID!, direction: AssociationDirection): Boolean!
+    unlinkInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!, targetInstanceId: ID!, direction: AssociationDirection): Boolean!
 }
 
 type SchemaDefinition {
@@ -167,6 +168,13 @@ enum AssociationCardinality {
     ONE_TO_ONE
     ONE_TO_MANY
     MANY_TO_MANY
+}
+
+# Disambiguates navigation when a self-referencing bidirectional association matches the path
+# schema on both the source and target side.
+enum AssociationDirection {
+    FORWARD
+    INVERSE
 }
 
 type SchemaAssociationPage {
