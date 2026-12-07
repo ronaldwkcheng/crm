@@ -17,4 +17,7 @@ public interface InstanceExistenceChecker {
 
     /** Force-delete path: removes every InstanceAssociation link for this association ahead of deleting it. */
     void deleteAssociationLinks(Long schemaAssociationId);
+
+    /** Force-delete path: removes every instance of this schema, with their property values and association links. */
+    void deleteInstancesForSchema(Long schemaDefinitionId);
 }

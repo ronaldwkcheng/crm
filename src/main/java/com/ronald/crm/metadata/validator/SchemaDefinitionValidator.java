@@ -31,13 +31,17 @@ public class SchemaDefinitionValidator {
         }
     }
 
-    public void validateDelete(SchemaDefinition schema) {
+    public void validateDelete(SchemaDefinition schema, boolean cascade) {
+        if (cascade) {
+            return;
+        }
         if (instanceExistenceChecker.hasInstances(schema.getId())) {
-            throw new ConflictException("Cannot delete schema '" + schema.getInternalName() + "' while instances exist");
+            throw new ConflictException(
+                    "Cannot delete schema '" + schema.getInternalName() + "' while instances exist (pass cascade=true to remove them first)");
         }
         if (schemaAssociationRepository.existsBySourceSchemaOrTargetSchema(schema, schema)) {
             throw new ConflictException(
-                    "Cannot delete schema '" + schema.getInternalName() + "' while associations reference it");
+                    "Cannot delete schema '" + schema.getInternalName() + "' while associations reference it (pass cascade=true to remove them first)");
         }
     }
 }

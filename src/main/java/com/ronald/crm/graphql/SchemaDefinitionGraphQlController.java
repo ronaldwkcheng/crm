@@ -39,8 +39,8 @@ public class SchemaDefinitionGraphQlController {
     }
 
     @MutationMapping
-    public boolean deleteSchema(@Argument String internalName) {
-        schemaDefinitionService.delete(internalName);
+    public boolean deleteSchema(@Argument String internalName, @Argument boolean cascade) {
+        schemaDefinitionService.delete(internalName, cascade);
         return true;
     }
 }

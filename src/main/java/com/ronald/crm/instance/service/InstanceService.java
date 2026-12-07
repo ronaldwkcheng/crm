@@ -112,11 +112,14 @@ public class InstanceService {
         return toResponse(schema, instance, allValues);
     }
 
-    public void delete(String schemaInternalName, Long id) {
+    public void delete(String schemaInternalName, Long id, boolean cascade) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance instance = findOrThrow(schema, id);
-        if (instanceAssociationRepository.existsBySourceInstanceOrTargetInstance(instance, instance)) {
-            throw new ConflictException("Cannot delete instance " + id + " while associations link to it");
+        if (cascade) {
+            instanceAssociationRepository.deleteBySourceInstanceOrTargetInstance(instance, instance);
+        } else if (instanceAssociationRepository.existsBySourceInstanceOrTargetInstance(instance, instance)) {
+            throw new ConflictException(
+                    "Cannot delete instance " + id + " while associations link to it (pass cascade=true to remove them first)");
         }
         instancePropertyValueRepository.deleteByInstance(instance);
         schemaInstanceRepository.delete(instance);

@@ -36,7 +36,7 @@ type Query {
 type Mutation {
     createSchema(input: SchemaDefinitionInput!): SchemaDefinition!
     updateSchema(internalName: String!, input: SchemaDefinitionUpdateInput!): SchemaDefinition!
-    deleteSchema(internalName: String!): Boolean!
+    deleteSchema(internalName: String!, cascade: Boolean = false): Boolean!
 
     createProperty(schemaInternalName: String!, input: SchemaPropertyInput!): SchemaProperty!
     updateProperty(schemaInternalName: String!, internalName: String!, input: SchemaPropertyUpdateInput!): SchemaProperty!
@@ -56,7 +56,7 @@ type Mutation {
 
     createInstance(schemaInternalName: String!, properties: JSON!): Instance!
     updateInstance(schemaInternalName: String!, id: ID!, properties: JSON!, version: Long!): Instance!
-    deleteInstance(schemaInternalName: String!, id: ID!): Boolean!
+    deleteInstance(schemaInternalName: String!, id: ID!, cascade: Boolean = false): Boolean!
 
     linkInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!, targetInstanceId: ID!, direction: AssociationDirection): Boolean!
     unlinkInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!, targetInstanceId: ID!, direction: AssociationDirection): Boolean!

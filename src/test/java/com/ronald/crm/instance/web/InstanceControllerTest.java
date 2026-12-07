@@ -9,8 +9,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import tools.jackson.databind.ObjectMapper;
+import com.ronald.crm.instance.web.dto.InstanceAssociationLinkRequest;
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
 import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
+import com.ronald.crm.metadata.domain.AssociationCardinality;
+import com.ronald.crm.metadata.web.dto.SchemaAssociationCreateRequest;
+import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -85,5 +89,72 @@ class InstanceControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.successCount", is(1)))
                 .andExpect(jsonPath("$.errorCount", is(1)));
+    }
+
+    @Test
+    void deletingAnInstanceWithLinksIsRejectedByDefault() throws Exception {
+        mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new SchemaDefinitionCreateRequest("Invoice", "invoice_cascade_instance_test", null, null))));
+
+        SchemaAssociationCreateRequest association = new SchemaAssociationCreateRequest(
+                "Customer Invoices", "customer_invoices_cascade_instance_test", null, null,
+                "customer", "invoice_cascade_instance_test", AssociationCardinality.ONE_TO_MANY, false,
+                "invoices", null);
+        mockMvc.perform(post("/api/metadata/associations").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(association)))
+                .andExpect(status().isCreated());
+
+        long customerId = createInstance("customer", Map.of("firstName", "Ivy", "lastName", "Invoicing"));
+        long invoiceId = createInstance("invoice_cascade_instance_test", Map.of());
+        mockMvc.perform(post("/api/data/customer/instances/" + customerId
+                        + "/associations/customer_invoices_cascade_instance_test")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceAssociationLinkRequest(invoiceId))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/data/customer/instances/" + customerId))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void cascadeDeletingAnInstanceRemovesItsAssociationLinksFirst() throws Exception {
+        mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new SchemaDefinitionCreateRequest("Quote", "quote_cascade_instance_test", null, null))));
+
+        SchemaAssociationCreateRequest association = new SchemaAssociationCreateRequest(
+                "Customer Quotes", "customer_quotes_cascade_instance_test", null, null,
+                "customer", "quote_cascade_instance_test", AssociationCardinality.ONE_TO_MANY, false,
+                "quotes", null);
+        mockMvc.perform(post("/api/metadata/associations").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(association)))
+                .andExpect(status().isCreated());
+
+        long customerId = createInstance("customer", Map.of("firstName", "Quinn", "lastName", "Quoting"));
+        long quoteId = createInstance("quote_cascade_instance_test", Map.of());
+        mockMvc.perform(post("/api/data/customer/instances/" + customerId
+                        + "/associations/customer_quotes_cascade_instance_test")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceAssociationLinkRequest(quoteId))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/data/customer/instances/" + customerId).param("cascade", "true"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/data/customer/instances/" + customerId))
+                .andExpect(status().isNotFound());
+        // The link row is gone too, so the still-linked quote can now be deleted on its own.
+        mockMvc.perform(delete("/api/data/quote_cascade_instance_test/instances/" + quoteId))
+                .andExpect(status().isNoContent());
+    }
+
+    private long createInstance(String schemaInternalName, Map<String, Object> properties) throws Exception {
+        String response = mockMvc.perform(post("/api/data/" + schemaInternalName + "/instances")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceCreateRequest(properties))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(response).get("id").asLong();
     }
 }
