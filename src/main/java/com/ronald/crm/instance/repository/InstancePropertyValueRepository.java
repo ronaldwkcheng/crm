@@ -16,6 +16,8 @@ public interface InstancePropertyValueRepository extends JpaRepository<InstanceP
 
     void deleteByInstance(SchemaInstance instance);
 
+    void deleteByInstanceIn(List<SchemaInstance> instances);
+
     void deleteByInstanceAndProperty(SchemaInstance instance, SchemaProperty property);
 
     boolean existsByProperty(SchemaProperty property);

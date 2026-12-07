@@ -59,7 +59,7 @@ class MetadataCachingTest {
         schemaDefinitionService.get(internalName);
         assertThat(schemas.get(internalName)).isNotNull();
 
-        schemaDefinitionService.delete(internalName);
+        schemaDefinitionService.delete(internalName, false);
         assertThat(schemas.get(internalName)).isNull();
     }
 

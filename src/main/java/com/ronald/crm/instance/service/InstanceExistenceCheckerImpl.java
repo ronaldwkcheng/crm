@@ -1,5 +1,6 @@
 package com.ronald.crm.instance.service;
 
+import com.ronald.crm.instance.domain.SchemaInstance;
 import com.ronald.crm.instance.repository.InstanceAssociationRepository;
 import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
 import com.ronald.crm.instance.repository.SchemaInstanceRepository;
@@ -8,6 +9,7 @@ import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.metadata.domain.SchemaProperty;
 import com.ronald.crm.metadata.service.InstanceExistenceChecker;
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -47,5 +49,17 @@ public class InstanceExistenceCheckerImpl implements InstanceExistenceChecker {
     public void deleteAssociationLinks(Long schemaAssociationId) {
         instanceAssociationRepository.deleteByAssociation(
                 entityManager.getReference(SchemaAssociation.class, schemaAssociationId));
+    }
+
+    @Override
+    public void deleteInstancesForSchema(Long schemaDefinitionId) {
+        List<SchemaInstance> instances = schemaInstanceRepository.findBySchemaDefinition(
+                entityManager.getReference(SchemaDefinition.class, schemaDefinitionId));
+        if (instances.isEmpty()) {
+            return;
+        }
+        instanceAssociationRepository.deleteBySourceInstanceInOrTargetInstanceIn(instances, instances);
+        instancePropertyValueRepository.deleteByInstanceIn(instances);
+        schemaInstanceRepository.deleteAll(instances);
     }
 }

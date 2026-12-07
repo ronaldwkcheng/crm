@@ -3,6 +3,7 @@ package com.ronald.crm.instance.repository;
 import com.ronald.crm.instance.domain.SchemaInstance;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -14,6 +15,8 @@ import org.springframework.data.repository.query.Param;
 public interface SchemaInstanceRepository extends JpaRepository<SchemaInstance, Long> {
 
     Page<SchemaInstance> findBySchemaDefinition(SchemaDefinition schemaDefinition, Pageable pageable);
+
+    List<SchemaInstance> findBySchemaDefinition(SchemaDefinition schemaDefinition);
 
     Optional<SchemaInstance> findBySchemaDefinitionAndId(SchemaDefinition schemaDefinition, Long id);
 

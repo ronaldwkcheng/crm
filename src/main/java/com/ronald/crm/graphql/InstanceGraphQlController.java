@@ -63,8 +63,8 @@ public class InstanceGraphQlController {
     }
 
     @MutationMapping
-    public boolean deleteInstance(@Argument String schemaInternalName, @Argument Long id) {
-        instanceService.delete(schemaInternalName, id);
+    public boolean deleteInstance(@Argument String schemaInternalName, @Argument Long id, @Argument boolean cascade) {
+        instanceService.delete(schemaInternalName, id, cascade);
         return true;
     }
 }
