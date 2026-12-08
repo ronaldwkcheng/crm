@@ -1,0 +1,25 @@
+databaseChangeLog:
+  - changeSet:
+      id: 005-01-webhook
+      author: ronald
+      changes:
+        - createTable:
+            tableName: webhook
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true } }
+              - column: { name: event_type, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: url, type: VARCHAR(500), constraints: { nullable: false } }
+              - column: { name: created_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: last_updated_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        # existsByEventTypeAndUrl (WebhookValidator.validateCreate) and findByEventType (dispatch lookup)
+        # both lead with event_type, so this single index backs both.
+        - createIndex:
+            indexName: ix_webhook_event_type
+            tableName: webhook
+            columns:
+              - column: { name: event_type }
+        - addUniqueConstraint:
+            tableName: webhook
+            columnNames: event_type, url
+            constraintName: uq_webhook_event_type_url
