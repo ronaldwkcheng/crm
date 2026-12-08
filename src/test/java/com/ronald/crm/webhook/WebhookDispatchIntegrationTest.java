@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
 import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
+import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
 import com.sun.net.httpserver.HttpServer;
@@ -129,6 +130,38 @@ class WebhookDispatchIntegrationTest {
     }
 
     @Test
+    void aWebhookScopedToTheMatchingSchemaReceivesTheEvent() throws Exception {
+        try (RecordingServer server = new RecordingServer(1)) {
+            registerWebhook(WebhookEventType.INSTANCE_CREATED, server.url(), "customer");
+
+            createCustomer(Map.of("firstName", "Annie", "lastName", "Easley"));
+
+            assertThat(server.awaitRequests(1)).isTrue();
+            assertThat(server.firstBody()).contains("\"schemaInternalName\":\"customer\"");
+        }
+    }
+
+    @Test
+    void aWebhookScopedToAnotherSchemaDoesNotReceiveTheEvent() throws Exception {
+        String otherSchema = "webhook_scope_test_schema";
+        mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new SchemaDefinitionCreateRequest("Webhook Scope Test", otherSchema, null, null))))
+                .andExpect(status().isCreated());
+        try (RecordingServer server = new RecordingServer(1)) {
+            registerWebhook(WebhookEventType.INSTANCE_CREATED, server.url(), otherSchema);
+
+            createCustomer(Map.of("firstName", "Mary", "lastName", "Jackson"));
+
+            // No positive signal exists for "never arrives", so this allows one grace period for any
+            // async dispatch still in flight before asserting nothing showed up.
+            assertThat(server.awaitRequests(1, 500)).isFalse();
+        } finally {
+            mockMvc.perform(delete("/api/metadata/schemas/" + otherSchema));
+        }
+    }
+
+    @Test
     void anUnreachableSubscriberUrlDoesNotFailTheInstanceRequest() throws Exception {
         // Port 1 is a reserved, never-listening port: the POST fails fast with "connection refused"
         // on the background dispatch thread, which must never surface back to the caller.
@@ -153,8 +186,12 @@ class WebhookDispatchIntegrationTest {
     }
 
     private void registerWebhook(WebhookEventType eventType, String url) throws Exception {
+        registerWebhook(eventType, url, null);
+    }
+
+    private void registerWebhook(WebhookEventType eventType, String url, String schemaInternalName) throws Exception {
         String response = mockMvc.perform(post("/api/webhooks").contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new WebhookCreateRequest(eventType, url))))
+                        .content(objectMapper.writeValueAsString(new WebhookCreateRequest(eventType, url, schemaInternalName))))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         webhookIdsToDelete.push(objectMapper.readTree(response).get("id").asLong());

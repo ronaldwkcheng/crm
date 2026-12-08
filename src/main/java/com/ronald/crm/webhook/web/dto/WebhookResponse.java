@@ -7,6 +7,7 @@ public record WebhookResponse(
         Long id,
         WebhookEventType eventType,
         String url,
+        String schemaInternalName,
         Instant createdDate,
         Instant lastUpdatedDate,
         Long version) {

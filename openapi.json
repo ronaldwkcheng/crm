@@ -633,6 +633,14 @@
                         }
                     },
                     {
+                        "name": "schemaInternalName",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "name": "pageable",
                         "in": "query",
                         "required": true,
@@ -2658,6 +2666,10 @@
                         "type": "string",
                         "minLength": 1,
                         "pattern": "^https?://.+"
+                    },
+                    "schemaInternalName": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
                     }
                 },
                 "required": [
@@ -2682,6 +2694,9 @@
                         ]
                     },
                     "url": {
+                        "type": "string"
+                    },
+                    "schemaInternalName": {
                         "type": "string"
                     },
                     "createdDate": {
