@@ -28,7 +28,8 @@ public class CacheConfig {
                 CacheNames.ENUM_TYPE_LISTS,
                 CacheNames.ENUM_VALUE_LISTS,
                 CacheNames.ASSOCIATIONS,
-                CacheNames.ASSOCIATION_LISTS);
+                CacheNames.ASSOCIATION_LISTS,
+                CacheNames.WEBHOOK_SUBSCRIBERS);
         cacheManager.setCaffeine(Caffeine.newBuilder()
                 .maximumSize(1_000)
                 .expireAfterWrite(30, TimeUnit.MINUTES));

@@ -1,0 +1,210 @@
+package com.ronald.crm.webhook;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
+import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
+import com.ronald.crm.webhook.domain.WebhookEventType;
+import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Exercises the real create/update/delete -> post-commit event -> async dispatch -> HTTP POST path
+ * end to end, so it deliberately does NOT use the class-level {@code @Transactional} rollback the
+ * other web tests use: a test transaction that never commits would mean the
+ * {@code @TransactionalEventListener(phase = AFTER_COMMIT)} listeners never fire at all. Instead,
+ * every instance and webhook this test creates is cleaned up explicitly in {@link #cleanUp()}.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class WebhookDispatchIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private final Deque<Long> instanceIdsToDelete = new ArrayDeque<>();
+    private final Deque<Long> webhookIdsToDelete = new ArrayDeque<>();
+
+    @AfterEach
+    void cleanUp() throws Exception {
+        while (!instanceIdsToDelete.isEmpty()) {
+            mockMvc.perform(delete("/api/data/customer/instances/" + instanceIdsToDelete.pop()));
+        }
+        while (!webhookIdsToDelete.isEmpty()) {
+            mockMvc.perform(delete("/api/webhooks/" + webhookIdsToDelete.pop()));
+        }
+    }
+
+    @Test
+    void creatingAnInstanceDispatchesInstanceCreatedWebhook() throws Exception {
+        try (RecordingServer server = new RecordingServer(1)) {
+            registerWebhook(WebhookEventType.INSTANCE_CREATED, server.url());
+
+            long instanceId = createCustomer(Map.of("firstName", "Ada", "lastName", "Lovelace"));
+
+            assertThat(server.awaitRequests(1)).isTrue();
+            String body = server.firstBody();
+            assertThat(body).contains("\"eventType\":\"INSTANCE_CREATED\"");
+            assertThat(body).contains("\"instanceId\":" + instanceId);
+            assertThat(body).contains("\"schemaInternalName\":\"customer\"");
+        }
+    }
+
+    @Test
+    void updatingAChangedPropertyDispatchesPropertyValueChangedAndInstanceUpdated() throws Exception {
+        try (RecordingServer propertyChanged = new RecordingServer(1);
+             RecordingServer instanceUpdated = new RecordingServer(1)) {
+            registerWebhook(WebhookEventType.PROPERTY_VALUE_CHANGED, propertyChanged.url());
+            registerWebhook(WebhookEventType.INSTANCE_UPDATED, instanceUpdated.url());
+
+            long instanceId = createCustomer(Map.of("firstName", "Grace", "lastName", "Hopper"));
+            updateCustomer(instanceId, Map.of("lastName", "Murray Hopper"), 0L);
+
+            assertThat(instanceUpdated.awaitRequests(1)).isTrue();
+            assertThat(propertyChanged.awaitRequests(1)).isTrue();
+
+            String body = propertyChanged.firstBody();
+            assertThat(body).contains("\"eventType\":\"PROPERTY_VALUE_CHANGED\"");
+            assertThat(body).contains("\"propertyInternalName\":\"lastName\"");
+            assertThat(body).contains("\"oldValue\":\"Hopper\"");
+            assertThat(body).contains("\"newValue\":\"Murray Hopper\"");
+        }
+    }
+
+    @Test
+    void updatingWithTheSameValueDoesNotDispatchPropertyValueChanged() throws Exception {
+        try (RecordingServer propertyChanged = new RecordingServer(1);
+             RecordingServer instanceUpdated = new RecordingServer(1)) {
+            registerWebhook(WebhookEventType.PROPERTY_VALUE_CHANGED, propertyChanged.url());
+            registerWebhook(WebhookEventType.INSTANCE_UPDATED, instanceUpdated.url());
+
+            long instanceId = createCustomer(Map.of("firstName", "Linus", "lastName", "Torvalds"));
+            // Re-sends the same lastName unchanged: INSTANCE_UPDATED must still fire (the instance's
+            // version did bump), but PROPERTY_VALUE_CHANGED must not (lastName's value didn't change).
+            updateCustomer(instanceId, Map.of("lastName", "Torvalds"), 0L);
+
+            assertThat(instanceUpdated.awaitRequests(1)).isTrue();
+            // No positive signal exists for "never arrives", so this allows one grace period for any
+            // async dispatch still in flight before asserting nothing showed up.
+            assertThat(propertyChanged.awaitRequests(1, 500)).isFalse();
+        }
+    }
+
+    @Test
+    void deletingAnInstanceDispatchesInstanceDeletedWebhook() throws Exception {
+        try (RecordingServer server = new RecordingServer(1)) {
+            registerWebhook(WebhookEventType.INSTANCE_DELETED, server.url());
+
+            long instanceId = createCustomer(Map.of("firstName", "Katherine", "lastName", "Johnson"));
+            instanceIdsToDelete.remove(instanceId);
+            mockMvc.perform(delete("/api/data/customer/instances/" + instanceId)).andExpect(status().isNoContent());
+
+            assertThat(server.awaitRequests(1)).isTrue();
+            assertThat(server.firstBody()).contains("\"eventType\":\"INSTANCE_DELETED\"");
+        }
+    }
+
+    @Test
+    void anUnreachableSubscriberUrlDoesNotFailTheInstanceRequest() throws Exception {
+        // Port 1 is a reserved, never-listening port: the POST fails fast with "connection refused"
+        // on the background dispatch thread, which must never surface back to the caller.
+        registerWebhook(WebhookEventType.INSTANCE_CREATED, "http://127.0.0.1:1/unreachable");
+        createCustomer(Map.of("firstName", "Margaret", "lastName", "Hamilton"));
+    }
+
+    private long createCustomer(Map<String, Object> properties) throws Exception {
+        String response = mockMvc.perform(post("/api/data/customer/instances").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceCreateRequest(properties))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long id = objectMapper.readTree(response).get("id").asLong();
+        instanceIdsToDelete.push(id);
+        return id;
+    }
+
+    private void updateCustomer(long instanceId, Map<String, Object> properties, long version) throws Exception {
+        mockMvc.perform(put("/api/data/customer/instances/" + instanceId).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceUpdateRequest(properties, version))))
+                .andExpect(status().isOk());
+    }
+
+    private void registerWebhook(WebhookEventType eventType, String url) throws Exception {
+        String response = mockMvc.perform(post("/api/webhooks").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new WebhookCreateRequest(eventType, url))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        webhookIdsToDelete.push(objectMapper.readTree(response).get("id").asLong());
+    }
+
+    /** A throwaway local HTTP server that records every request body it receives. */
+    private static final class RecordingServer implements AutoCloseable {
+        private final HttpServer server;
+        private final List<String> bodies = new ArrayList<>();
+        private final CountDownLatch latch;
+
+        RecordingServer(int expectedRequests) throws Exception {
+            this.latch = new CountDownLatch(expectedRequests);
+            this.server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/hook", exchange -> {
+                byte[] bytes = exchange.getRequestBody().readAllBytes();
+                synchronized (bodies) {
+                    bodies.add(new String(bytes, StandardCharsets.UTF_8));
+                }
+                exchange.sendResponseHeaders(200, -1);
+                exchange.close();
+                latch.countDown();
+            });
+            server.start();
+        }
+
+        String url() {
+            return "http://localhost:" + server.getAddress().getPort() + "/hook";
+        }
+
+        boolean awaitRequests(int count) throws InterruptedException {
+            return awaitRequests(count, 5000);
+        }
+
+        boolean awaitRequests(int count, long timeoutMillis) throws InterruptedException {
+            boolean reached = latch.await(timeoutMillis, TimeUnit.MILLISECONDS);
+            synchronized (bodies) {
+                return reached && bodies.size() >= count;
+            }
+        }
+
+        String firstBody() {
+            synchronized (bodies) {
+                return bodies.get(0);
+            }
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
+        }
+    }
+}
