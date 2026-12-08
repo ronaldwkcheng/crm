@@ -4,6 +4,10 @@ import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.instance.domain.InstancePropertyValue;
 import com.ronald.crm.instance.domain.SchemaInstance;
+import com.ronald.crm.instance.event.InstanceCreatedEvent;
+import com.ronald.crm.instance.event.InstanceDeletedEvent;
+import com.ronald.crm.instance.event.InstancePropertyValueChangedEvent;
+import com.ronald.crm.instance.event.InstanceUpdatedEvent;
 import com.ronald.crm.instance.repository.InstanceAssociationRepository;
 import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
 import com.ronald.crm.instance.repository.SchemaInstanceRepository;
@@ -16,10 +20,14 @@ import com.ronald.crm.metadata.repository.SchemaPropertyRepository;
 import com.ronald.crm.metadata.service.SchemaDefinitionService;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -38,6 +46,8 @@ public class InstanceService {
     private final SchemaDefinitionService schemaDefinitionService;
     private final InstanceValidationService instanceValidationService;
     private final InstancePropertyValueMapper instancePropertyValueMapper;
+    private final PropertyValueCodec propertyValueCodec;
+    private final ApplicationEventPublisher eventPublisher;
     private final EntityManager entityManager;
 
     public InstanceResponse create(String schemaInternalName, InstanceCreateRequest request) {
@@ -52,6 +62,7 @@ public class InstanceService {
                 schema, properties, instance, request.properties(), true);
         instancePropertyValueRepository.saveAll(values);
 
+        eventPublisher.publishEvent(new InstanceCreatedEvent(schema.getInternalName(), instance.getId(), Instant.now()));
         return toResponse(schema, instance, values);
     }
 
@@ -94,6 +105,12 @@ public class InstanceService {
         instance.setLastUpdatedDate(now);
         List<SchemaProperty> properties = schemaPropertyRepository.findBySchemaDefinition(schema);
 
+        // Snapshot the touched properties' prior values before they're overwritten, so the
+        // PROPERTY_VALUE_CHANGED webhook event can report an accurate oldValue -> newValue diff.
+        Map<String, String> oldEncodedByProperty = instancePropertyValueRepository.findByInstance(instance).stream()
+                .filter(v -> request.properties().containsKey(v.getProperty().getInternalName()))
+                .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
+
         List<InstancePropertyValue> newValues = instanceValidationService.validateAndBuildValues(
                 schema, properties, instance, request.properties(), false);
 
@@ -108,8 +125,32 @@ public class InstanceService {
         instancePropertyValueRepository.flush();
         instancePropertyValueRepository.saveAll(newValues);
 
+        Map<String, String> newEncodedByProperty = newValues.stream()
+                .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
+        publishPropertyValueChangedEvents(schema, instance.getId(), byInternalName, oldEncodedByProperty, newEncodedByProperty, now);
+        eventPublisher.publishEvent(new InstanceUpdatedEvent(schema.getInternalName(), instance.getId(), now));
+
         List<InstancePropertyValue> allValues = instancePropertyValueRepository.findByInstance(instance);
         return toResponse(schema, instance, allValues);
+    }
+
+    private void publishPropertyValueChangedEvents(SchemaDefinition schema, Long instanceId, Map<String, SchemaProperty> byInternalName,
+                                                     Map<String, String> oldEncodedByProperty, Map<String, String> newEncodedByProperty,
+                                                     Instant occurredAt) {
+        Set<String> touchedProperties = new HashSet<>(oldEncodedByProperty.keySet());
+        touchedProperties.addAll(newEncodedByProperty.keySet());
+        for (String propertyName : touchedProperties) {
+            String oldEncoded = oldEncodedByProperty.get(propertyName);
+            String newEncoded = newEncodedByProperty.get(propertyName);
+            if (Objects.equals(oldEncoded, newEncoded)) {
+                continue;
+            }
+            SchemaProperty property = byInternalName.get(propertyName);
+            Object oldValue = oldEncoded == null ? null : propertyValueCodec.decode(property, oldEncoded);
+            Object newValue = newEncoded == null ? null : propertyValueCodec.decode(property, newEncoded);
+            eventPublisher.publishEvent(new InstancePropertyValueChangedEvent(
+                    schema.getInternalName(), instanceId, propertyName, oldValue, newValue, occurredAt));
+        }
     }
 
     public void delete(String schemaInternalName, Long id, boolean cascade) {
@@ -123,6 +164,7 @@ public class InstanceService {
         }
         instancePropertyValueRepository.deleteByInstance(instance);
         schemaInstanceRepository.delete(instance);
+        eventPublisher.publishEvent(new InstanceDeletedEvent(schema.getInternalName(), id, Instant.now()));
     }
 
     private SchemaInstance findOrThrow(SchemaDefinition schema, Long id) {

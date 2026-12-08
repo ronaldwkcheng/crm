@@ -12,6 +12,7 @@ public final class CacheNames {
     public static final String ENUM_VALUE_LISTS = "enumValueLists";
     public static final String ASSOCIATIONS = "associations";
     public static final String ASSOCIATION_LISTS = "associationLists";
+    public static final String WEBHOOK_SUBSCRIBERS = "webhookSubscribers";
 
     private CacheNames() {
     }
