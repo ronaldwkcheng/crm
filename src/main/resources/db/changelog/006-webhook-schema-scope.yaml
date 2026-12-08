@@ -1,0 +1,28 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-01-webhook-schema-scope
+      author: ronald
+      changes:
+        - addColumn:
+            tableName: webhook
+            columns:
+              # Null = subscribed to this event type for every schema (original behavior).
+              - column: { name: schema_internal_name, type: VARCHAR(255) }
+        - dropUniqueConstraint:
+            tableName: webhook
+            constraintName: uq_webhook_event_type_url
+        - addUniqueConstraint:
+            tableName: webhook
+            columnNames: event_type, url, schema_internal_name
+            constraintName: uq_webhook_event_type_url_schema
+        - dropIndex:
+            tableName: webhook
+            indexName: ix_webhook_event_type
+        # Backs WebhookRepository.findSubscribed (event_type + schema_internal_name lookup on every
+        # dispatch) and still serves plain event_type-only queries via its leftmost column.
+        - createIndex:
+            indexName: ix_webhook_event_type_schema
+            tableName: webhook
+            columns:
+              - column: { name: event_type }
+              - column: { name: schema_internal_name }

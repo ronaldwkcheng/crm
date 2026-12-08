@@ -9,3 +9,5 @@ databaseChangeLog:
       file: db/changelog/004-association-fk-indexes.yaml
   - include:
       file: db/changelog/005-webhook-table.yaml
+  - include:
+      file: db/changelog/006-webhook-schema-scope.yaml

@@ -13,7 +13,6 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -30,11 +29,12 @@ public class WebhookService {
     private final WebhookAssembler webhookAssembler;
     private final CacheManager cacheManager;
 
-    @CacheEvict(cacheNames = CacheNames.WEBHOOK_SUBSCRIBERS, key = "#request.eventType()")
     public WebhookResponse create(WebhookCreateRequest request) {
         webhookValidator.validateCreate(request);
         Webhook webhook = webhookAssembler.toEntity(request);
-        return webhookAssembler.toResponse(webhookRepository.save(webhook));
+        WebhookResponse response = webhookAssembler.toResponse(webhookRepository.save(webhook));
+        evictSubscribersCache();
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -43,18 +43,29 @@ public class WebhookService {
     }
 
     @Transactional(readOnly = true)
-    public Page<WebhookResponse> list(WebhookEventType eventType, Pageable pageable) {
-        Page<Webhook> page = eventType == null
-                ? webhookRepository.findAll(pageable)
-                : webhookRepository.findByEventType(eventType, pageable);
+    public Page<WebhookResponse> list(WebhookEventType eventType, String schemaInternalName, Pageable pageable) {
+        Page<Webhook> page;
+        if (eventType != null && schemaInternalName != null) {
+            page = webhookRepository.findByEventTypeAndSchemaInternalName(eventType, schemaInternalName, pageable);
+        } else if (eventType != null) {
+            page = webhookRepository.findByEventType(eventType, pageable);
+        } else if (schemaInternalName != null) {
+            page = webhookRepository.findBySchemaInternalName(schemaInternalName, pageable);
+        } else {
+            page = webhookRepository.findAll(pageable);
+        }
         return page.map(webhookAssembler::toResponse);
     }
 
-    /** Every webhook subscribed to {@code eventType}, cached since the dispatcher looks this up on every instance write. */
-    @Cacheable(cacheNames = CacheNames.WEBHOOK_SUBSCRIBERS, key = "#eventType")
+    /**
+     * Every webhook subscribed to {@code eventType} for {@code schemaInternalName}: that schema's own
+     * registrations plus every all-schema one. Cached since the dispatcher looks this up on every
+     * instance write.
+     */
+    @Cacheable(cacheNames = CacheNames.WEBHOOK_SUBSCRIBERS, key = "#eventType + ':' + #schemaInternalName")
     @Transactional(readOnly = true)
-    public List<WebhookSubscriber> findSubscribers(WebhookEventType eventType) {
-        return webhookRepository.findByEventType(eventType).stream()
+    public List<WebhookSubscriber> findSubscribers(WebhookEventType eventType, String schemaInternalName) {
+        return webhookRepository.findSubscribed(eventType, schemaInternalName).stream()
                 .map(webhook -> new WebhookSubscriber(webhook.getId(), webhook.getUrl()))
                 .toList();
     }
@@ -62,7 +73,7 @@ public class WebhookService {
     public void delete(Long id) {
         Webhook webhook = findOrThrow(id);
         webhookRepository.delete(webhook);
-        evictSubscribersCache(webhook.getEventType());
+        evictSubscribersCache();
     }
 
     private Webhook findOrThrow(Long id) {
@@ -70,12 +81,14 @@ public class WebhookService {
                 .orElseThrow(() -> new NotFoundException("Webhook not found: " + id));
     }
 
-    // @CacheEvict can't key off a value only known after findOrThrow runs, so this evicts by hand,
-    // the same way SchemaDefinitionService.evictCache() does for its own delete path.
-    private void evictSubscribersCache(WebhookEventType eventType) {
+    // Cache entries are keyed by (eventType, schemaInternalName), but an all-schema registration
+    // (schemaInternalName == null) feeds into every per-schema entry for its event type, so there is no
+    // single key to evict precisely; clearing the whole cache is simplest and safe given how
+    // infrequently webhook registrations change relative to instance writes.
+    private void evictSubscribersCache() {
         Cache cache = cacheManager.getCache(CacheNames.WEBHOOK_SUBSCRIBERS);
         if (cache != null) {
-            cache.evict(eventType);
+            cache.clear();
         }
     }
 }

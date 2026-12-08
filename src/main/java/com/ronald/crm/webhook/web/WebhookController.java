@@ -32,8 +32,11 @@ public class WebhookController {
     }
 
     @GetMapping
-    public Page<WebhookResponse> list(@RequestParam(required = false) WebhookEventType eventType, Pageable pageable) {
-        return webhookService.list(eventType, pageable);
+    public Page<WebhookResponse> list(
+            @RequestParam(required = false) WebhookEventType eventType,
+            @RequestParam(required = false) String schemaInternalName,
+            Pageable pageable) {
+        return webhookService.list(eventType, schemaInternalName, pageable);
     }
 
     @GetMapping("/{id}")

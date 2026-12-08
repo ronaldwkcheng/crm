@@ -12,6 +12,7 @@ public class WebhookAssembler {
         Webhook webhook = new Webhook();
         webhook.setEventType(request.eventType());
         webhook.setUrl(request.url());
+        webhook.setSchemaInternalName(request.schemaInternalName());
         return webhook;
     }
 
@@ -20,6 +21,7 @@ public class WebhookAssembler {
                 webhook.getId(),
                 webhook.getEventType(),
                 webhook.getUrl(),
+                webhook.getSchemaInternalName(),
                 webhook.getCreatedDate(),
                 webhook.getLastUpdatedDate(),
                 webhook.getVersion());

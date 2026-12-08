@@ -28,8 +28,8 @@ public class WebhookDispatchService {
     private final RestClient webhookRestClient;
 
     @Async(WebhookAsyncConfig.EXECUTOR_BEAN_NAME)
-    public void dispatch(WebhookEventType eventType, Object payload) {
-        List<WebhookSubscriber> subscribers = webhookService.findSubscribers(eventType);
+    public void dispatch(WebhookEventType eventType, String schemaInternalName, Object payload) {
+        List<WebhookSubscriber> subscribers = webhookService.findSubscribers(eventType, schemaInternalName);
         for (WebhookSubscriber subscriber : subscribers) {
             try {
                 webhookRestClient.post()

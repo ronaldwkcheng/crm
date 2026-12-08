@@ -26,25 +26,25 @@ public class WebhookEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceCreated(InstanceCreatedEvent event) {
-        dispatchService.dispatch(WebhookEventType.INSTANCE_CREATED, new InstanceEventPayload(
+        dispatchService.dispatch(WebhookEventType.INSTANCE_CREATED, event.schemaInternalName(), new InstanceEventPayload(
                 WebhookEventType.INSTANCE_CREATED, event.schemaInternalName(), event.instanceId(), event.occurredAt()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceUpdated(InstanceUpdatedEvent event) {
-        dispatchService.dispatch(WebhookEventType.INSTANCE_UPDATED, new InstanceEventPayload(
+        dispatchService.dispatch(WebhookEventType.INSTANCE_UPDATED, event.schemaInternalName(), new InstanceEventPayload(
                 WebhookEventType.INSTANCE_UPDATED, event.schemaInternalName(), event.instanceId(), event.occurredAt()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceDeleted(InstanceDeletedEvent event) {
-        dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, new InstanceEventPayload(
+        dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), new InstanceEventPayload(
                 WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), event.instanceId(), event.occurredAt()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onPropertyValueChanged(InstancePropertyValueChangedEvent event) {
-        dispatchService.dispatch(WebhookEventType.PROPERTY_VALUE_CHANGED, new PropertyValueChangedPayload(
+        dispatchService.dispatch(WebhookEventType.PROPERTY_VALUE_CHANGED, event.schemaInternalName(), new PropertyValueChangedPayload(
                 WebhookEventType.PROPERTY_VALUE_CHANGED, event.schemaInternalName(), event.instanceId(),
                 event.propertyInternalName(), event.oldValue(), event.newValue(), event.occurredAt()));
     }
