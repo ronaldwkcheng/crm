@@ -41,6 +41,9 @@ public class PropertyValueCodec {
             case TIME -> parseTime(rawValue).toString();
             case SELECT_SINGLE -> validateEnumValue(property, asString(rawValue));
             case SELECT_MULTIPLE -> encodeMultiSelect(property, rawValue);
+            // The formula evaluator (not instance-write validation) produces a CALCULATED property's
+            // value, and encodes it under its resultType rather than CALCULATED itself.
+            case CALCULATED -> throw new IllegalStateException("CALCULATED properties are never encoded directly; encode under their resultType");
         };
     }
 
@@ -53,6 +56,7 @@ public class PropertyValueCodec {
             case DATETIME -> Instant.parse(stored);
             case TIME -> LocalTime.parse(stored);
             case SELECT_MULTIPLE -> List.of(stored.split(","));
+            case CALCULATED -> throw new IllegalStateException("CALCULATED properties are never decoded directly; decode under their resultType");
         };
     }
 
@@ -64,6 +68,8 @@ public class PropertyValueCodec {
             case DATETIME -> parseDateTime(rawValue);
             case TIME -> parseTime(rawValue);
             case STRING, EMAIL, PHONE_NUMBER, SELECT_SINGLE, SELECT_MULTIPLE -> asString(rawValue);
+            // Callers must resolve a CALCULATED property to its resultType before filtering/reporting on it.
+            case CALCULATED -> throw new IllegalStateException("filter/report on a CALCULATED property must use its resultType, not CALCULATED itself");
         };
     }
 
@@ -75,6 +81,8 @@ public class PropertyValueCodec {
             case DATETIME -> "java.time.Instant";
             case TIME -> "java.time.LocalTime";
             case STRING, EMAIL, PHONE_NUMBER, SELECT_SINGLE, SELECT_MULTIPLE -> null;
+            // Callers must resolve a CALCULATED property to its resultType before filtering/reporting on it.
+            case CALCULATED -> throw new IllegalStateException("filter/report on a CALCULATED property must use its resultType, not CALCULATED itself");
         };
     }
 

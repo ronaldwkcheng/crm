@@ -49,11 +49,11 @@ class InstanceQueryServiceTest {
     void seedReportingData() {
         schemaDefinitionService.create(new SchemaDefinitionCreateRequest("Deal Report Test", SCHEMA, null, null));
         schemaPropertyService.create(SCHEMA, new SchemaPropertyCreateRequest(
-                "Category", "category", null, null, PropertyType.STRING, null, null, null, null));
+                "Category", "category", null, null, PropertyType.STRING, null, null, null, null, null, null, null));
         schemaPropertyService.create(SCHEMA, new SchemaPropertyCreateRequest(
-                "Amount", "amount", null, null, PropertyType.NUMBER, null, null, null, null));
+                "Amount", "amount", null, null, PropertyType.NUMBER, null, null, null, null, null, null, null));
         schemaPropertyService.create(SCHEMA, new SchemaPropertyCreateRequest(
-                "Close Date", "closeDate", null, null, PropertyType.DATE, null, null, null, null));
+                "Close Date", "closeDate", null, null, PropertyType.DATE, null, null, null, null, null, null, null));
 
         instanceService.create(SCHEMA, new InstanceCreateRequest(Map.of("category", "A", "amount", 100, "closeDate", "2026-03-01")));
         instanceService.create(SCHEMA, new InstanceCreateRequest(Map.of("category", "A", "amount", 50, "closeDate", "2026-01-15")));

@@ -4,10 +4,13 @@ import com.ronald.crm.common.config.CacheNames;
 import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.metadata.assembler.SchemaPropertyAssembler;
 import com.ronald.crm.metadata.domain.EnumTypeDefinition;
+import com.ronald.crm.metadata.domain.PropertyType;
+import com.ronald.crm.metadata.domain.PropertyVisibility;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.metadata.domain.SchemaProperty;
 import com.ronald.crm.metadata.repository.SchemaPropertyRepository;
 import com.ronald.crm.metadata.validator.SchemaPropertyValidator;
+import com.ronald.crm.metadata.validator.SchemaPropertyValidator.ResolvedFormula;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyResponse;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyUpdateRequest;
@@ -41,9 +44,14 @@ public class SchemaPropertyService {
     public SchemaPropertyResponse create(String schemaInternalName, SchemaPropertyCreateRequest request) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         schemaPropertyValidator.validateCreate(schema, request);
-        EnumTypeDefinition enumType = schemaPropertyValidator.resolveEnumType(request.propertyType(), request.enumTypeInternalName());
-        schemaPropertyValidator.resolveCurrencyCode(request.propertyType(), request.currencyCode());
-        SchemaProperty property = schemaPropertyAssembler.toEntity(schema, request, enumType);
+        ResolvedFormula formula = schemaPropertyValidator.resolveFormula(schema, request);
+        // A CALCULATED property's own stored/validated type is its resultType, not the CALCULATED marker itself.
+        PropertyType valueType = request.propertyType() == PropertyType.CALCULATED ? formula.resultType() : request.propertyType();
+        EnumTypeDefinition enumType = schemaPropertyValidator.resolveEnumType(valueType, request.enumTypeInternalName());
+        schemaPropertyValidator.resolveCurrencyCode(valueType, request.currencyCode());
+        PropertyVisibility visibility = schemaPropertyValidator.resolveVisibility(request.propertyType(), request.visibility());
+        boolean required = schemaPropertyValidator.resolveRequired(request.propertyType(), request.required());
+        SchemaProperty property = schemaPropertyAssembler.toEntity(schema, request, enumType, visibility, required, formula);
         return schemaPropertyAssembler.toResponse(schemaPropertyRepository.save(property));
     }
 
