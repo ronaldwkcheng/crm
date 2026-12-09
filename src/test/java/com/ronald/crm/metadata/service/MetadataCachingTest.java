@@ -73,7 +73,7 @@ class MetadataCachingTest {
         assertThat(schemas.get(internalName)).as("get() should have cached the schema").isNotNull();
 
         schemaPropertyService.create(internalName, new SchemaPropertyCreateRequest(
-                "Notes", "notes", null, null, PropertyType.STRING, null, null, null, null));
+                "Notes", "notes", null, null, PropertyType.STRING, null, null, null, null, null, null, null));
 
         assertThat(schemas.get(internalName))
                 .as("adding a property embeds into SchemaDefinitionResponse, so it must evict the parent's cache entry")

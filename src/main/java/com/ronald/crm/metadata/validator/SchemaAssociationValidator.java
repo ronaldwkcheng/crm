@@ -5,6 +5,7 @@ import com.ronald.crm.common.exception.DuplicateInternalNameException;
 import com.ronald.crm.common.exception.ValidationException;
 import com.ronald.crm.metadata.domain.SchemaAssociation;
 import com.ronald.crm.metadata.repository.SchemaAssociationRepository;
+import com.ronald.crm.metadata.repository.SchemaPropertyFormulaDependencyRepository;
 import com.ronald.crm.metadata.service.InstanceExistenceChecker;
 import com.ronald.crm.metadata.web.dto.SchemaAssociationCreateRequest;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ public class SchemaAssociationValidator {
 
     private final SchemaAssociationRepository schemaAssociationRepository;
     private final InstanceExistenceChecker instanceExistenceChecker;
+    private final SchemaPropertyFormulaDependencyRepository schemaPropertyFormulaDependencyRepository;
 
     public void validateCreate(SchemaAssociationCreateRequest request) {
         if (schemaAssociationRepository.existsByInternalName(request.internalName())) {
@@ -46,6 +48,12 @@ public class SchemaAssociationValidator {
             throw new ConflictException(
                     "Cannot delete association '" + association.getInternalName()
                             + "' while links exist (pass cascade=true to remove them first)");
+        }
+        // Not covered by cascade: cascade only removes instance-level links, but a formula dependency on
+        // this association is metadata that would be left dangling, so it always blocks the delete.
+        if (schemaPropertyFormulaDependencyRepository.existsByReferencedAssociation(association)) {
+            throw new ConflictException(
+                    "Cannot delete association '" + association.getInternalName() + "' while a CALCULATED property depends on it");
         }
     }
 }

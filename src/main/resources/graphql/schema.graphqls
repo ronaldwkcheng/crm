@@ -96,6 +96,9 @@ type SchemaProperty {
     enumTypeInternalName: String
     currencyCode: String
     required: Boolean!
+    resultType: PropertyType
+    formulaExpression: String
+    formulaDependencies: [SchemaPropertyFormulaDependency!]!
 }
 
 enum PropertyType {
@@ -109,6 +112,19 @@ enum PropertyType {
     CURRENCY
     SELECT_SINGLE
     SELECT_MULTIPLE
+    CALCULATED
+}
+
+type SchemaPropertyFormulaDependency {
+    type: FormulaDependencyType!
+    propertyInternalName: String
+    associationInternalName: String
+    farSidePropertyInternalName: String
+}
+
+enum FormulaDependencyType {
+    PROPERTY
+    ASSOCIATION
 }
 
 enum PropertyVisibility {
@@ -231,6 +247,16 @@ input SchemaPropertyInput {
     enumTypeInternalName: String
     currencyCode: String
     required: Boolean
+    resultType: PropertyType
+    formulaExpression: String
+    formulaDependencies: [SchemaPropertyFormulaDependencyInput!]
+}
+
+input SchemaPropertyFormulaDependencyInput {
+    type: FormulaDependencyType!
+    propertyInternalName: String
+    associationInternalName: String
+    farSidePropertyInternalName: String
 }
 
 input SchemaPropertyUpdateInput {
