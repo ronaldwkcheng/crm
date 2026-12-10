@@ -1,10 +1,12 @@
 package com.ronald.crm.instance.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ronald.crm.instance.web.dto.AssociationDirection;
@@ -152,6 +154,27 @@ class CalculatedPropertyComputeIntegrationTest {
             Thread.sleep(500);
             assertThat(server.bodies()).hasSize(2).noneMatch(body -> body.contains("netAmount"));
         }
+    }
+
+    @Test
+    void aFormulaReadingAnUndeclaredDependencyFailsInstanceWriteWithAClearErrorInsteadOfCrashing() throws Exception {
+        String schema = "calc_undeclared_dep_test";
+        createSchema(schema);
+        createProperty(schema, numberProperty("Amount", "amount"));
+        createProperty(schema, numberProperty("Unit Price", "unit_price"));
+        // formulaDependencies is deliberately empty even though the formula reads both properties --
+        // only syntax-checked (parsed, not evaluated) at creation time, so this is accepted here and
+        // only fails once an instance is actually written.
+        createProperty(schema, new SchemaPropertyCreateRequest(
+                "Total", "total", null, null, PropertyType.CALCULATED, null, null, null, null,
+                PropertyType.NUMBER, "prop('amount') * prop('unit_price')", List.of()));
+
+        mockMvc.perform(post("/api/data/" + schema + "/instances").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new InstanceCreateRequest(Map.of("amount", "2", "unit_price", "5")))))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message", containsString("total")))
+                .andExpect(jsonPath("$.message", containsString("formulaDependencies")));
     }
 
     private SchemaPropertyCreateRequest numberProperty(String displayName, String internalName) {

@@ -1,5 +1,6 @@
 package com.ronald.crm.common.web;
 
+import com.ronald.crm.common.exception.CalculatedPropertyEvaluationException;
 import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.DuplicateInternalNameException;
 import com.ronald.crm.common.exception.NotFoundException;
@@ -47,6 +48,15 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiError> handleIllegalArgument(IllegalArgumentException ex) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), List.of());
+    }
+
+    // Genuinely a 500: the request itself followed every validation rule the API exposes, but a
+    // CALCULATED property's stored formula/dependencies are internally inconsistent. Still worth a
+    // dedicated handler so the client gets this exception's actionable message instead of Spring
+    // Boot's bare default error body.
+    @ExceptionHandler(CalculatedPropertyEvaluationException.class)
+    public ResponseEntity<ApiError> handleCalculatedPropertyEvaluation(CalculatedPropertyEvaluationException ex) {
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, ex.getMessage(), List.of());
     }
 
     private ResponseEntity<ApiError> build(HttpStatus status, String message, List<String> details) {
