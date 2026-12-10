@@ -11,6 +11,11 @@ package com.ronald.crm.metadata.domain;
  *       currency code configured once on the property (see {@link SchemaProperty#getCurrencyCode()})</li>
  *   <li>{@code SELECT_SINGLE} — exactly one value of a referenced {@link EnumTypeDefinition}</li>
  *   <li>{@code SELECT_MULTIPLE} — a non-empty list of values of a referenced {@link EnumTypeDefinition}</li>
+ *   <li>{@code CALCULATED} — a read-only value derived from a formula (see
+ *       {@link SchemaProperty#getFormulaExpression()}) evaluating to {@link SchemaProperty#getResultType()},
+ *       one of the other simple types; its formula may read this instance's own properties and, across a
+ *       1:1 {@link SchemaAssociation}, a single property of the linked instance (declared as
+ *       {@link SchemaPropertyFormulaDependency} rows)</li>
  * </ul>
  */
 public enum PropertyType {
@@ -23,5 +28,6 @@ public enum PropertyType {
     PHONE_NUMBER,
     CURRENCY,
     SELECT_SINGLE,
-    SELECT_MULTIPLE
+    SELECT_MULTIPLE,
+    CALCULATED
 }

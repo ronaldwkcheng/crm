@@ -4,6 +4,7 @@ import com.ronald.crm.instance.domain.InstancePropertyValue;
 import com.ronald.crm.instance.domain.SchemaInstance;
 import com.ronald.crm.metadata.domain.SchemaProperty;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,11 +15,17 @@ public interface InstancePropertyValueRepository extends JpaRepository<InstanceP
 
     List<InstancePropertyValue> findByInstanceIn(List<SchemaInstance> instances);
 
+    /** Single-row lookup for a formula's {@code assocProp(..)} scalar read of a far-side instance's property. */
+    Optional<InstancePropertyValue> findByInstanceAndProperty(SchemaInstance instance, SchemaProperty property);
+
     void deleteByInstance(SchemaInstance instance);
 
     void deleteByInstanceIn(List<SchemaInstance> instances);
 
     void deleteByInstanceAndProperty(SchemaInstance instance, SchemaProperty property);
+
+    /** Clears a CALCULATED property's stale materialized row before it's recomputed on update. */
+    void deleteByInstanceAndPropertyIn(SchemaInstance instance, List<SchemaProperty> properties);
 
     boolean existsByProperty(SchemaProperty property);
 

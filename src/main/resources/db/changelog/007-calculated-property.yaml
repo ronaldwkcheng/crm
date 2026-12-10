@@ -1,0 +1,54 @@
+databaseChangeLog:
+  - changeSet:
+      id: 007-01-schema-property-formula-columns
+      author: ronald
+      changes:
+        - addColumn:
+            tableName: schema_property
+            columns:
+              # Required iff property_type=CALCULATED; enforced in SchemaPropertyValidator, not the schema.
+              - column: { name: result_type, type: VARCHAR(30) }
+              - column: { name: formula_expression, type: VARCHAR(2000) }
+
+  - changeSet:
+      id: 007-02-schema-property-formula-dependency
+      author: ronald
+      changes:
+        - createTable:
+            tableName: schema_property_formula_dependency
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true } }
+              - column: { name: property_id, type: BIGINT, constraints: { nullable: false, foreignKeyName: fk_formula_dep_property, references: schema_property(id) } }
+              - column: { name: dependency_type, type: VARCHAR(30), constraints: { nullable: false } }
+              # Set iff dependency_type=PROPERTY; enforced in SchemaPropertyValidator, not the schema.
+              - column: { name: referenced_property_id, type: BIGINT, constraints: { nullable: true, foreignKeyName: fk_formula_dep_referenced_property, references: schema_property(id) } }
+              # Set iff dependency_type=ASSOCIATION; enforced in SchemaPropertyValidator, not the schema.
+              - column: { name: referenced_association_id, type: BIGINT, constraints: { nullable: true, foreignKeyName: fk_formula_dep_referenced_association, references: schema_association(id) } }
+              - column: { name: far_side_property_id, type: BIGINT, constraints: { nullable: true, foreignKeyName: fk_formula_dep_far_side_property, references: schema_property(id) } }
+              - column: { name: created_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: last_updated_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        # findByProperty: fetch all declared dependencies of a given calculated property.
+        - createIndex:
+            indexName: ix_formula_dependency_property
+            tableName: schema_property_formula_dependency
+            columns:
+              - column: { name: property_id }
+        # existsByReferencedProperty: delete-guard check when deleting a property.
+        - createIndex:
+            indexName: ix_formula_dependency_referenced_property
+            tableName: schema_property_formula_dependency
+            columns:
+              - column: { name: referenced_property_id }
+        # existsByReferencedAssociation: delete-guard check when deleting an association.
+        - createIndex:
+            indexName: ix_formula_dependency_referenced_association
+            tableName: schema_property_formula_dependency
+            columns:
+              - column: { name: referenced_association_id }
+        # existsByFarSideProperty: delete-guard check when deleting a far-side property.
+        - createIndex:
+            indexName: ix_formula_dependency_far_side_property
+            tableName: schema_property_formula_dependency
+            columns:
+              - column: { name: far_side_property_id }
