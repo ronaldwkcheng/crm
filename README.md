@@ -393,6 +393,45 @@ throws rather than silently succeeding. A `CALCULATED` property can never depend
 `CALCULATED` property, which keeps the dependency graph acyclic by construction — no
 cycle-detection needed.
 
+### Formula syntax
+
+`formulaExpression` is a single plain [Spring SpEL](https://docs.spring.io/spring-framework/reference/core/expressions.html)
+expression, not a custom DSL or a block of statements — whatever SpEL itself supports is
+available, inside the restricted context above:
+
+| Construct | Example |
+|---|---|
+| Numeric literal / arithmetic | `prop('amount') * 1.08` |
+| String literal / concatenation (`+`) | `prop('firstName') + ' ' + prop('lastName')` |
+| Comparison (`==`, `!=`, `>`, `>=`, `<`, `<=`) | `prop('amount') > 1000` |
+| Logical (`and`, `or`, `!`) | `prop('amount') > 1000 and prop('region') == 'EU'` |
+| Ternary (`condition ? a : b`) | `prop('amount') > 1000 ? 'High value' : 'Standard'` |
+| `null` check | `prop('discount') == null ? prop('amount') : prop('amount') - prop('discount')` |
+
+`prop(...)`/`assocProp(...)` return `null` for an absent value or an unlinked association —
+there is no implicit default, so a formula that doesn't guard against `null` itself (the last
+two rows above) can throw or produce a literal `"null"` string (SpEL's `+` follows Java's
+string-concatenation rule for `null`) rather than failing closed. **Not available**, rejected
+with `EvaluationException` at evaluation time regardless of what the restricted
+`SimpleEvaluationContext` would otherwise allow: `new`, `T(...)` type references, and `@beanName`
+bean references — only `prop`/`assocProp` and instance methods on the values they return (e.g.
+`prop('name').toUpperCase()`) reach the expression.
+
+The formula is only syntax-checked (parsed, not type-checked) when the property is created —
+a formula that parses fine but, say, returns a `String` for a `NUMBER` `resultType` fails only
+when it's actually computed (`ValidationException` from `PropertyValueCodec`, surfacing as the
+instance write failing), not at property-creation time.
+
+**Worked examples**, by `resultType`:
+
+| `resultType` | `formulaExpression` | Dependencies | Computes |
+|---|---|---|---|
+| `NUMBER` | `prop('amount') - prop('discount')` | `PROPERTY` → `amount`, `PROPERTY` → `discount` | a net amount from two same-schema properties |
+| `NUMBER` | `prop('discount') == null ? prop('amount') : prop('amount') - prop('discount')` | same as above | the same, tolerating a not-yet-set `discount` |
+| `CURRENCY` | `prop('unitPrice') * prop('quantity')` | `PROPERTY` → `unitPrice`, `PROPERTY` → `quantity` | a line total, normalized to 2 decimal places |
+| `STRING` | `prop('firstName') + ' ' + prop('lastName')` | `PROPERTY` → `firstName`, `PROPERTY` → `lastName` | a concatenated display name |
+| `STRING` | `assocProp('customer_profile', 'firstName') == null ? 'Guest' : ('Hello ' + assocProp('customer_profile', 'firstName'))` | `ASSOCIATION` → `customer_profile`.`firstName` | a greeting that falls back when the association isn't linked |
+
 **Compute timing**: every `CALCULATED` property on a schema is recomputed (and its stale
 `InstancePropertyValue` row replaced, or removed if the formula now evaluates to `null` — e.g.
 an unlinked association) on every `create`/`update` of its own instance, synchronously, via the
