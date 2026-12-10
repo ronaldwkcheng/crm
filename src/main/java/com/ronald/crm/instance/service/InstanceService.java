@@ -2,6 +2,7 @@ package com.ronald.crm.instance.service;
 
 import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.NotFoundException;
+import com.ronald.crm.instance.domain.InstanceAssociation;
 import com.ronald.crm.instance.domain.InstancePropertyValue;
 import com.ronald.crm.instance.domain.SchemaInstance;
 import com.ronald.crm.instance.event.InstanceCreatedEvent;
@@ -14,16 +15,22 @@ import com.ronald.crm.instance.repository.SchemaInstanceRepository;
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
 import com.ronald.crm.instance.web.dto.InstanceResponse;
 import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
+import com.ronald.crm.metadata.domain.FormulaDependencyType;
+import com.ronald.crm.metadata.domain.PropertyType;
+import com.ronald.crm.metadata.domain.SchemaAssociation;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.metadata.domain.SchemaProperty;
+import com.ronald.crm.metadata.domain.SchemaPropertyFormulaDependency;
 import com.ronald.crm.metadata.repository.SchemaPropertyRepository;
 import com.ronald.crm.metadata.service.SchemaDefinitionService;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +54,7 @@ public class InstanceService {
     private final InstanceValidationService instanceValidationService;
     private final InstancePropertyValueMapper instancePropertyValueMapper;
     private final PropertyValueCodec propertyValueCodec;
+    private final FormulaEvaluationService formulaEvaluationService;
     private final ApplicationEventPublisher eventPublisher;
     private final EntityManager entityManager;
 
@@ -61,9 +69,15 @@ public class InstanceService {
         List<InstancePropertyValue> values = instanceValidationService.validateAndBuildValues(
                 schema, properties, instance, request.properties(), true);
         instancePropertyValueRepository.saveAll(values);
+        instancePropertyValueRepository.flush();
+
+        List<InstancePropertyValue> computedValues = computeCalculatedProperties(instance, properties);
+        instancePropertyValueRepository.saveAll(computedValues);
 
         eventPublisher.publishEvent(new InstanceCreatedEvent(schema.getInternalName(), instance.getId(), Instant.now()));
-        return toResponse(schema, instance, values);
+        List<InstancePropertyValue> allValues = new ArrayList<>(values);
+        allValues.addAll(computedValues);
+        return toResponse(schema, instance, allValues);
     }
 
     @Transactional(readOnly = true)
@@ -104,6 +118,9 @@ public class InstanceService {
         instance.setVersion(request.version() + 1);
         instance.setLastUpdatedDate(now);
         List<SchemaProperty> properties = schemaPropertyRepository.findBySchemaDefinition(schema);
+        List<SchemaProperty> calculatedProperties = properties.stream()
+                .filter(property -> property.getPropertyType() == PropertyType.CALCULATED)
+                .toList();
 
         // Snapshot the touched properties' prior values before they're overwritten, so the
         // PROPERTY_VALUE_CHANGED webhook event can report an accurate oldValue -> newValue diff.
@@ -122,9 +139,21 @@ public class InstanceService {
                 instancePropertyValueRepository.deleteByInstanceAndProperty(instance, property);
             }
         }
+        // Every CALCULATED property is unconditionally recomputed below, regardless of which
+        // properties this request actually touched, so its stale materialized row is always cleared
+        // first rather than only when one of its declared dependencies was among them.
+        if (!calculatedProperties.isEmpty()) {
+            instancePropertyValueRepository.deleteByInstanceAndPropertyIn(instance, calculatedProperties);
+        }
         instancePropertyValueRepository.flush();
         instancePropertyValueRepository.saveAll(newValues);
+        instancePropertyValueRepository.flush();
 
+        List<InstancePropertyValue> computedValues = computeCalculatedProperties(instance, properties);
+        instancePropertyValueRepository.saveAll(computedValues);
+
+        // computedValues deliberately never enters this diff: a CALCULATED property's value must
+        // never fire PROPERTY_VALUE_CHANGED (see FormulaEvaluationService javadoc).
         Map<String, String> newEncodedByProperty = newValues.stream()
                 .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
         publishPropertyValueChangedEvents(schema, instance.getId(), byInternalName, oldEncodedByProperty, newEncodedByProperty, now);
@@ -132,6 +161,66 @@ public class InstanceService {
 
         List<InstancePropertyValue> allValues = instancePropertyValueRepository.findByInstance(instance);
         return toResponse(schema, instance, allValues);
+    }
+
+    /**
+     * Computes every CALCULATED property in {@code properties} for {@code instance} and returns the
+     * resulting (not-yet-persisted) rows, skipping a property whose formula evaluates to {@code null}
+     * (an absent dependency value or unlinked association) rather than materializing one -- consistent
+     * with every other optional property, where "no value" means no {@link InstancePropertyValue} row.
+     * Callers must have already flushed any pending direct-write changes, since the current value of
+     * every (non-CALCULATED) property is read fresh from the database here.
+     */
+    private List<InstancePropertyValue> computeCalculatedProperties(SchemaInstance instance, List<SchemaProperty> properties) {
+        List<SchemaProperty> calculatedProperties = properties.stream()
+                .filter(property -> property.getPropertyType() == PropertyType.CALCULATED)
+                .toList();
+        if (calculatedProperties.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Object> currentValues = instancePropertyValueRepository.findByInstance(instance).stream()
+                .collect(Collectors.toMap(v -> v.getProperty().getInternalName(),
+                        v -> propertyValueCodec.decode(v.getProperty(), v.getValue())));
+
+        List<InstancePropertyValue> computed = new ArrayList<>();
+        for (SchemaProperty property : calculatedProperties) {
+            Object result = formulaEvaluationService.evaluate(property, currentValues::get,
+                    (associationInternalName, farSidePropertyInternalName) ->
+                            lookupAssociationDependencyValue(instance, property, associationInternalName, farSidePropertyInternalName));
+            if (result == null) {
+                continue;
+            }
+            InstancePropertyValue value = new InstancePropertyValue();
+            value.setInstance(instance);
+            value.setProperty(property);
+            value.setValue(propertyValueCodec.encodeCalculatedResult(property, result));
+            computed.add(value);
+        }
+        return computed;
+    }
+
+    /** Resolves one {@code assocProp(association, farSideProperty)} lookup for {@link #computeCalculatedProperties}. */
+    private Object lookupAssociationDependencyValue(SchemaInstance instance, SchemaProperty calculatedProperty,
+                                                      String associationInternalName, String farSidePropertyInternalName) {
+        SchemaPropertyFormulaDependency dependency = calculatedProperty.getFormulaDependencies().stream()
+                .filter(d -> d.getDependencyType() == FormulaDependencyType.ASSOCIATION
+                        && d.getReferencedAssociation().getInternalName().equals(associationInternalName)
+                        && d.getFarSideProperty().getInternalName().equals(farSidePropertyInternalName))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("declared association dependency not found on property '"
+                        + calculatedProperty.getInternalName() + "': " + associationInternalName + "." + farSidePropertyInternalName));
+        SchemaAssociation association = dependency.getReferencedAssociation();
+        SchemaProperty farSideProperty = dependency.getFarSideProperty();
+        SchemaDefinition instanceSchema = instance.getSchemaDefinition();
+
+        Optional<SchemaInstance> counterpart = association.getSourceSchema().getId().equals(instanceSchema.getId())
+                ? instanceAssociationRepository.findByAssociationAndSourceInstance(association, instance).map(InstanceAssociation::getTargetInstance)
+                : instanceAssociationRepository.findByAssociationAndTargetInstance(association, instance).map(InstanceAssociation::getSourceInstance);
+
+        return counterpart
+                .flatMap(c -> instancePropertyValueRepository.findByInstanceAndProperty(c, farSideProperty))
+                .map(v -> propertyValueCodec.decode(farSideProperty, v.getValue()))
+                .orElse(null);
     }
 
     private void publishPropertyValueChangedEvents(SchemaDefinition schema, Long instanceId, Map<String, SchemaProperty> byInternalName,

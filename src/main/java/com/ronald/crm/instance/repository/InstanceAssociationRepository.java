@@ -17,6 +17,12 @@ public interface InstanceAssociationRepository extends JpaRepository<InstanceAss
     Page<InstanceAssociation> findByAssociationAndTargetInstance(
             SchemaAssociation association, SchemaInstance targetInstance, Pageable pageable);
 
+    /** Single-row lookup for a formula's {@code assocProp(..)} scalar read across a 1:1 association. */
+    Optional<InstanceAssociation> findByAssociationAndSourceInstance(SchemaAssociation association, SchemaInstance sourceInstance);
+
+    /** Single-row lookup for a formula's {@code assocProp(..)} scalar read across a 1:1 association. */
+    Optional<InstanceAssociation> findByAssociationAndTargetInstance(SchemaAssociation association, SchemaInstance targetInstance);
+
     Optional<InstanceAssociation> findByAssociationAndSourceInstanceAndTargetInstance(
             SchemaAssociation association, SchemaInstance sourceInstance, SchemaInstance targetInstance);
 
