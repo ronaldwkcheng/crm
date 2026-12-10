@@ -1,5 +1,6 @@
 package com.ronald.crm.instance.service;
 
+import com.ronald.crm.common.exception.CalculatedPropertyEvaluationException;
 import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.instance.domain.InstanceAssociation;
@@ -209,9 +210,28 @@ public class InstanceService {
 
         List<InstancePropertyValue> computed = new ArrayList<>();
         for (SchemaProperty property : calculatedProperties) {
-            Object result = formulaEvaluationService.evaluate(property, currentValues::get,
-                    (associationInternalName, farSidePropertyInternalName) ->
-                            lookupAssociationDependencyValue(instance, property, associationInternalName, farSidePropertyInternalName));
+            Object result;
+            try {
+                result = formulaEvaluationService.evaluate(property, currentValues::get,
+                        (associationInternalName, farSidePropertyInternalName) ->
+                                lookupAssociationDependencyValue(instance, property, associationInternalName, farSidePropertyInternalName));
+            } catch (RuntimeException ex) {
+                // Deliberately broad: a SpEL method call's target exception propagates here unwrapped
+                // (ReflectiveMethodExecutor does not re-wrap it as an EvaluationException in this Spring
+                // version), so this is the only place that reliably sees every formula-evaluation
+                // failure -- most commonly FormulaRoot#prop/assocProp rejecting a read that isn't
+                // declared in formulaDependencies (never caught at creation time, since
+                // formulaExpression is only syntax-checked, not evaluated, then), but also a type
+                // mismatch, a null the formula didn't guard against, or a genuine SpEL parse/evaluation
+                // error.
+                throw new CalculatedPropertyEvaluationException(
+                        "calculated property '" + property.getInternalName() + "' failed to evaluate its formula: "
+                                + ex.getMessage() + " -- common causes: the formula reads a property or "
+                                + "association that isn't declared in its formulaDependencies, or it doesn't guard "
+                                + "against a null value. formulaDependencies/formulaExpression are immutable after "
+                                + "creation, so fixing this requires deleting and recreating the property.",
+                        ex);
+            }
             if (result == null) {
                 continue;
             }
