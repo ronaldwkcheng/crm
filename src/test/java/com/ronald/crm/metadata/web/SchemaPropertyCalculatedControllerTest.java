@@ -194,6 +194,53 @@ class SchemaPropertyCalculatedControllerTest {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    void deletingTheFarSidePropertyItselfReferencedByAnAssociationFormulaIsBlocked() throws Exception {
+        createSchema("far_side_delete_guard_calc_test");
+        SchemaAssociationCreateRequest association = new SchemaAssociationCreateRequest(
+                "Customer Far Side Delete Guard", "customer_far_side_delete_guard_calc_test", null, null,
+                "customer", "far_side_delete_guard_calc_test", AssociationCardinality.ONE_TO_ONE, false, "profile", null);
+        mockMvc.perform(post("/api/metadata/associations").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(association)))
+                .andExpect(status().isCreated());
+
+        createProperty("far_side_delete_guard_calc_test", new SchemaPropertyCreateRequest(
+                "Greeting", "greeting", null, null, PropertyType.CALCULATED, null, null, null, null,
+                PropertyType.STRING, "'Hello ' + firstName",
+                List.of(new SchemaPropertyFormulaDependencyRequest(
+                        FormulaDependencyType.ASSOCIATION, null, "customer_far_side_delete_guard_calc_test", "firstName"))));
+
+        // Not the association itself (covered above) but the literal far-side property a formula
+        // reads across it -- the guard shared with the same-schema PROPERTY case
+        // (SchemaPropertyValidator checks existsByReferencedProperty OR existsByFarSideProperty).
+        mockMvc.perform(delete("/api/metadata/schemas/customer/properties/firstName"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void cascadeDeletingASchemaWhoseOwnPropertyIsAFarSideFormulaDependencyOfAnotherSchemaIsBlocked() throws Exception {
+        createSchema("cascade_far_side_delete_guard_calc_test");
+        SchemaAssociationCreateRequest association = new SchemaAssociationCreateRequest(
+                "Customer Cascade Far Side Delete Guard", "customer_cascade_far_side_delete_guard_calc_test", null, null,
+                "customer", "cascade_far_side_delete_guard_calc_test", AssociationCardinality.ONE_TO_ONE, false, "profile", null);
+        mockMvc.perform(post("/api/metadata/associations").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(association)))
+                .andExpect(status().isCreated());
+
+        createProperty("cascade_far_side_delete_guard_calc_test", new SchemaPropertyCreateRequest(
+                "Greeting", "greeting", null, null, PropertyType.CALCULATED, null, null, null, null,
+                PropertyType.STRING, "'Hello ' + firstName",
+                List.of(new SchemaPropertyFormulaDependencyRequest(
+                        FormulaDependencyType.ASSOCIATION, null, "customer_cascade_far_side_delete_guard_calc_test", "firstName"))));
+
+        // Regression test for a bug found and fixed alongside phase 3: cascade-deleting "customer"
+        // (which owns "firstName", the far-side property a CALCULATED property on a different,
+        // undeleted schema still depends on) must be blocked with a clean 409, not bypass the guard
+        // and hit a raw FK violation.
+        mockMvc.perform(delete("/api/metadata/schemas/customer?cascade=true"))
+                .andExpect(status().isConflict());
+    }
+
     private void createSchema(String internalName) throws Exception {
         mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(
