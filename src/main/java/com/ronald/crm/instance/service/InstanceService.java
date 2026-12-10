@@ -164,6 +164,31 @@ public class InstanceService {
     }
 
     /**
+     * Recomputes and re-materializes every CALCULATED property for one instance, without bumping its
+     * version/lastUpdatedDate or publishing any instance-level event -- used by
+     * {@code CalculatedPropertyRecomputeListener} when a far-side association dependency's value
+     * changes, so the change propagates to whatever instance currently depends on it without that
+     * write needing to know anything about who depends on it. Like the compute step inside
+     * {@link #update}, a formula that no longer evaluates to a value (e.g. the association was
+     * unlinked in the meantime) clears any stale materialized row rather than leaving it in place.
+     */
+    public void recomputeCalculatedProperties(String schemaInternalName, Long instanceId) {
+        SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
+        SchemaInstance instance = findOrThrow(schema, instanceId);
+        List<SchemaProperty> properties = schemaPropertyRepository.findBySchemaDefinition(schema);
+        List<SchemaProperty> calculatedProperties = properties.stream()
+                .filter(property -> property.getPropertyType() == PropertyType.CALCULATED)
+                .toList();
+        if (calculatedProperties.isEmpty()) {
+            return;
+        }
+        instancePropertyValueRepository.deleteByInstanceAndPropertyIn(instance, calculatedProperties);
+        instancePropertyValueRepository.flush();
+        List<InstancePropertyValue> computedValues = computeCalculatedProperties(instance, properties);
+        instancePropertyValueRepository.saveAll(computedValues);
+    }
+
+    /**
      * Computes every CALCULATED property in {@code properties} for {@code instance} and returns the
      * resulting (not-yet-persisted) rows, skipping a property whose formula evaluates to {@code null}
      * (an absent dependency value or unlinked association) rather than materializing one -- consistent
