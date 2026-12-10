@@ -38,3 +38,6 @@ out/
 
 ### H2 database files ###
 /data/
+
+### Local-only working docs (not meant to be committed) ###
+/docs/calculated-property-plan.md
