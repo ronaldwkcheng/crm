@@ -17,6 +17,8 @@ import com.ronald.crm.metadata.service.SchemaDefinitionService;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -48,10 +50,19 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * already committed by the time this fires): the dependency lookup walks lazy associations on
  * {@link SchemaPropertyFormulaDependency} that need an open session to resolve, and the recompute
  * itself writes -- both need a real transaction on this async thread.
+ *
+ * <p>Recompute is best-effort per dependent, mirroring {@code WebhookDispatchService}: one dependent
+ * failing (almost always {@link com.ronald.crm.common.exception.CalculatedPropertyEvaluationException},
+ * e.g. a misconfigured formula) is logged and skipped rather than aborting the rest of the batch --
+ * there is no request here to report the failure back to, and letting it propagate uncaught would
+ * otherwise silently skip every other dependent still left in the same event's loop, not just the
+ * broken one.
  */
 @Component
 @RequiredArgsConstructor
 public class CalculatedPropertyRecomputeListener {
+
+    private static final Logger log = LoggerFactory.getLogger(CalculatedPropertyRecomputeListener.class);
 
     private final SchemaDefinitionService schemaDefinitionService;
     private final SchemaPropertyRepository schemaPropertyRepository;
@@ -80,7 +91,13 @@ public class CalculatedPropertyRecomputeListener {
             return;
         }
         for (SchemaPropertyFormulaDependency dependency : dependents) {
-            recomputeDependent(changedSchema, changedInstance, dependency);
+            try {
+                recomputeDependent(changedSchema, changedInstance, dependency);
+            } catch (RuntimeException ex) {
+                log.warn("Calculated property recompute failed: property={}, triggeredBy={}.{}, instanceId={}: {}",
+                        dependency.getProperty().getInternalName(), event.schemaInternalName(),
+                        event.propertyInternalName(), event.instanceId(), ex.getMessage());
+            }
         }
     }
 
