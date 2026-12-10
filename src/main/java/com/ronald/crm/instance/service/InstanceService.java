@@ -40,6 +40,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -172,7 +173,16 @@ public class InstanceService {
      * write needing to know anything about who depends on it. Like the compute step inside
      * {@link #update}, a formula that no longer evaluates to a value (e.g. the association was
      * unlinked in the meantime) clears any stale materialized row rather than leaving it in place.
+     *
+     * <p>{@code REQUIRES_NEW} (overriding the class-level default) is deliberate, not just the usual
+     * join-or-create choice: the listener loops over every dependent of one far-side change inside a
+     * single ambient transaction, and Spring's transaction advice marks that whole ambient transaction
+     * rollback-only the instant any method sharing it throws -- catching the exception afterward in the
+     * loop does not undo that. Without its own transaction here, one dependent's formula failing would
+     * silently roll back every other dependent already recomputed successfully in the same batch
+     * ({@code UnexpectedRollbackException} when the listener's own transaction then tries to commit).
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recomputeCalculatedProperties(String schemaInternalName, Long instanceId) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance instance = findOrThrow(schema, instanceId);

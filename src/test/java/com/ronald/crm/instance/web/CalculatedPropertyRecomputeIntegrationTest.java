@@ -113,6 +113,71 @@ class CalculatedPropertyRecomputeIntegrationTest {
         }
     }
 
+    @Test
+    void oneDependentFailingDuringAsyncRecomputeDoesNotPreventOthersFromRecomputing() throws Exception {
+        String customerSchema = "calc_recompute_fanout_customer_test";
+        String badProfileSchema = "calc_recompute_fanout_bad_test";
+        String goodProfileSchema = "calc_recompute_fanout_good_test";
+        String badAssociation = "calc_recompute_fanout_bad_link";
+        String goodAssociation = "calc_recompute_fanout_good_link";
+        createSchema(customerSchema);
+        createSchema(badProfileSchema);
+        createSchema(goodProfileSchema);
+        createProperty(customerSchema, stringProperty("First Name", "firstName"));
+
+        // Created first so its SchemaPropertyFormulaDependency row sorts first and is recomputed
+        // first in the listener's loop -- the ordering that actually exercises fault isolation,
+        // since the old code aborted the whole loop on its first failing dependent.
+        linkAssociation(customerSchema, badProfileSchema, badAssociation);
+        createProperty(badProfileSchema, new SchemaPropertyCreateRequest(
+                "Greeting Bad", "greetingBad", null, null, PropertyType.CALCULATED, null, null, null, null,
+                PropertyType.STRING,
+                // Only throws once assocProp(...) is non-null (i.e. once actually linked and recomputed
+                // with a real value) -- calling noSuchMethod() on a String fails at evaluation, not at
+                // the property's own creation-time parse check, and not at the badProfile instance's own
+                // creation (still unlinked, so assocProp(...) is null there).
+                "assocProp('" + badAssociation + "', 'firstName') == null ? 'Guest' : assocProp('"
+                        + badAssociation + "', 'firstName').noSuchMethod()",
+                List.of(new SchemaPropertyFormulaDependencyRequest(FormulaDependencyType.ASSOCIATION, null, badAssociation, "firstName"))));
+
+        linkAssociation(customerSchema, goodProfileSchema, goodAssociation);
+        createProperty(goodProfileSchema, new SchemaPropertyCreateRequest(
+                "Greeting", "greeting", null, null, PropertyType.CALCULATED, null, null, null, null,
+                PropertyType.STRING,
+                "assocProp('" + goodAssociation + "', 'firstName') == null ? 'Guest' : ('Hello ' + assocProp('"
+                        + goodAssociation + "', 'firstName'))",
+                List.of(new SchemaPropertyFormulaDependencyRequest(FormulaDependencyType.ASSOCIATION, null, goodAssociation, "firstName"))));
+
+        long customerId = createInstance(customerSchema, Map.of("firstName", "Ada"));
+        long badProfileId = createInstance(badProfileSchema, Map.of());
+        long goodProfileId = createInstance(goodProfileSchema, Map.of());
+        linkInstances(customerSchema, customerId, badAssociation, badProfileId);
+        linkInstances(customerSchema, customerId, goodAssociation, goodProfileId);
+
+        updateInstance(customerSchema, customerId, Map.of("firstName", "Grace"), 0L);
+
+        // The good dependent must still recompute even though the bad one, reached first in the same
+        // event's loop, throws during evaluation.
+        String recomputed = pollUntilContains(goodProfileSchema, goodProfileId, "\"greeting\":\"Hello Grace\"", 5000);
+        assertThat(recomputed).contains("\"greeting\":\"Hello Grace\"");
+    }
+
+    private void linkAssociation(String sourceSchema, String targetSchema, String associationInternalName) throws Exception {
+        mockMvc.perform(post("/api/metadata/associations").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SchemaAssociationCreateRequest(
+                                associationInternalName, associationInternalName, null, null,
+                                sourceSchema, targetSchema, AssociationCardinality.ONE_TO_ONE, false, "profile", null))))
+                .andExpect(status().isCreated());
+    }
+
+    private void linkInstances(String schemaInternalName, long instanceId, String associationInternalName, long targetId) throws Exception {
+        mockMvc.perform(post("/api/data/" + schemaInternalName + "/instances/" + instanceId + "/associations/" + associationInternalName)
+                        .param("direction", AssociationDirection.FORWARD.name())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceAssociationLinkRequest(targetId))))
+                .andExpect(status().isNoContent());
+    }
+
     private SchemaPropertyCreateRequest stringProperty(String displayName, String internalName) {
         return new SchemaPropertyCreateRequest(displayName, internalName, null, null, PropertyType.STRING, null, null, null, null, null, null, null);
     }
