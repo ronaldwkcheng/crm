@@ -45,7 +45,7 @@ Account/Contact out of the box.
 | Concept | What it is |
 |---|---|
 | **SchemaDefinition** | An object type, e.g. "Customer" (displayName, internalName, summary, description) |
-| **SchemaProperty** | A field on a schema (displayName, internalName, summary, description, propertyType, visibility, required, currencyCode) |
+| **SchemaProperty** | A field on a schema (displayName, internalName, summary, description, propertyType, visibility, required, currencyCode; plus `resultType`/`formulaExpression`/`formulaDependencies` for `CALCULATED` properties — see [Calculated properties](#calculated-properties)) |
 | **PropertyType** | A single field encoding both storage type and input shape — see the table below |
 | **PropertyVisibility** | `VISIBLE`, `READ_ONLY`, `HIDDEN` — enforced when writing instance data |
 | **EnumTypeDefinition** / **EnumValueDefinition** | A reusable picklist (like a Salesforce global picklist / HubSpot enumeration), with ordered `itemLabel`/`itemValue` pairs |
@@ -67,6 +67,7 @@ instance-value shape a write must supply and which `SchemaProperty` side-fields 
 | `CURRENCY` | a single non-negative number with at most 2 decimal places (normalized to exactly 2, e.g. `19.5` → `19.50`) | — | **required**, a 3-letter ISO 4217 code, e.g. `USD` |
 | `SELECT_SINGLE` | a single `itemValue` of the referenced enum type | **required** | — |
 | `SELECT_MULTIPLE` | a non-empty JSON array of `itemValue`s of the referenced enum type | **required** | — |
+| `CALCULATED` | never written directly — computed from a formula; see [Calculated properties](#calculated-properties) | — | — |
 
 `enumTypeInternalName`/`currencyCode` are rejected (400) if supplied for a `PropertyType` that
 doesn't use them, and required (400) for the ones that do. A property can also be marked
@@ -74,7 +75,8 @@ doesn't use them, and required (400) for the ones that do. A property can also b
 supply a non-null, non-empty value for it, enforced in `InstanceValidationService` — on create
 specifically, every `required` property must be present, since create has no notion of
 "leave the rest as they were". All of this applies identically whether the property/instance
-was written through REST or GraphQL.
+was written through REST or GraphQL. (`CALCULATED` is exempt from both rules — it's always
+`READ_ONLY` and never `required`, enforced at creation time.)
 
 Every metadata entity carries `@Version` optimistic locking, `createdDate`/`lastUpdatedDate`
 auditing, and an immutable `internalName` (the API identifier) alongside an editable
@@ -181,7 +183,7 @@ Base path: `/api/metadata/schemas/{schemaInternalName}/properties`
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| POST | `/` | `SchemaPropertyCreateRequest` | `displayName`, `internalName`, `summary`, `description`, `propertyType`, `visibility?`, `enumTypeInternalName?` (required iff `propertyType` is `SELECT_SINGLE`/`SELECT_MULTIPLE`), `currencyCode?` (required iff `propertyType=CURRENCY`), `required?` |
+| POST | `/` | `SchemaPropertyCreateRequest` | `displayName`, `internalName`, `summary`, `description`, `propertyType`, `visibility?`, `enumTypeInternalName?` (required iff `propertyType` is `SELECT_SINGLE`/`SELECT_MULTIPLE`), `currencyCode?` (required iff `propertyType=CURRENCY`), `required?`, `resultType?`/`formulaExpression?`/`formulaDependencies?` (required iff `propertyType=CALCULATED` — see [Calculated properties](#calculated-properties)) |
 | GET | `/` | — | list (not paginated) |
 | GET | `/{propertyInternalName}` | — | |
 | PUT | `/{propertyInternalName}` | `SchemaPropertyUpdateRequest` | `displayName`, `summary`, `description`, `visibility`, `required`, `version` — `propertyType`/enum type/`currencyCode` are immutable after creation |
@@ -369,6 +371,47 @@ duplicate-name, cardinality, and stale-`version` failures (GraphQL has no 409 eq
 and an `extensions.details` list for multi-message validation failures, mirroring the REST
 `ApiError` shape as closely as the transport allows.
 
+## Calculated properties
+
+A `CALCULATED` property is read-only and formula-derived rather than written directly. Three
+extra fields on `SchemaProperty` describe it: `resultType` (the scalar `PropertyType` the
+formula's value is stored and returned under — never `SELECT_*`/`CALCULATED` itself),
+`formulaExpression` (a Spring SpEL expression, compile-checked at creation time), and
+`formulaDependencies` — an explicit, declared list of what the formula is allowed to read,
+*not* inferred by parsing the expression:
+
+| Dependency `type` | Reads | Declared with |
+|---|---|---|
+| `PROPERTY` | another property on the *same* schema | `propertyInternalName` |
+| `ASSOCIATION` | a single scalar property on the far side of a `ONE_TO_ONE` association reachable from this schema (no aggregates over `ONE_TO_MANY`/`MANY_TO_MANY`) | `associationInternalName` + `farSidePropertyInternalName` |
+
+Inside the formula, `FormulaEvaluationService` exposes exactly two functions on the SpEL root
+object — `prop('internalName')` and `assocProp('associationInternalName', 'farSideProperty')`
+— under a restricted `SimpleEvaluationContext` (`forReadOnlyDataBinding().withInstanceMethods()`:
+no `new`, `T()`, static or bean references). Reading anything not declared as a dependency
+throws rather than silently succeeding. A `CALCULATED` property can never depend on another
+`CALCULATED` property, which keeps the dependency graph acyclic by construction — no
+cycle-detection needed.
+
+**Compute timing**: every `CALCULATED` property on a schema is recomputed (and its stale
+`InstancePropertyValue` row replaced, or removed if the formula now evaluates to `null` — e.g.
+an unlinked association) on every `create`/`update` of its own instance, synchronously, via the
+same `InstanceService` write path REST and GraphQL share. When a declared `ASSOCIATION`
+dependency's far-side value changes on an *already-linked* instance, `CALCULATED` properties
+that depend on it are recomputed on whatever instance is linked to it, asynchronously after
+commit (`CalculatedPropertyRecomputeListener`, off its own bounded executor) — never
+synchronously in the request that changed the far side. **Known limitation**: linking or
+unlinking an association does not itself trigger a recompute (no event fires for that today);
+a newly-linked instance's `CALCULATED` value only catches up on its own next create/update, or
+the next time something it depends on changes.
+
+A `CALCULATED` property's value, however it changes, never publishes
+`InstancePropertyValueChangedEvent` and so never fires the `PROPERTY_VALUE_CHANGED` webhook —
+only directly-written properties do. Deleting a property or association still read by some
+`CALCULATED` property's formula is blocked (409), same as deleting anything else still
+referenced by dependent data — cascade included, whether the dependency is same-schema or
+across a different, undeleted schema.
+
 ## Optimistic locking
 
 Every entity carries a `@Version`. Update requests must include the `version` read from the
@@ -413,5 +456,6 @@ curl -X POST http://localhost:8080/api/data/customer/instances \
 * [Spring Data JPA](https://docs.spring.io/spring-boot/4.1.2/reference/data/sql.html#data.sql.jpa-and-spring-data)
 * [Liquibase migrations in Spring Boot](https://docs.spring.io/spring-boot/4.1.2/how-to/data-initialization.html#howto.data-initialization.migration-tool.liquibase)
 * [Spring Cache abstraction](https://docs.spring.io/spring-framework/reference/integration/cache.html)
+* [Spring Expression Language (SpEL)](https://docs.spring.io/spring-framework/reference/core/expressions.html)
 * [SpringDoc OpenAPI](https://springdoc.org/)
 * [Spring for GraphQL](https://docs.spring.io/spring-graphql/reference/)
