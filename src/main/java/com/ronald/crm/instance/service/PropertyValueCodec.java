@@ -60,6 +60,37 @@ public class PropertyValueCodec {
         };
     }
 
+    /** Encodes a CALCULATED property's freshly-computed value under its {@code resultType}, for materializing it into
+     *  the EAV row -- the counterpart to {@link #encode}, which only handles a direct instance write. */
+    public String encodeCalculatedResult(SchemaProperty property, Object rawValue) {
+        return switch (property.getResultType()) {
+            case STRING -> asString(rawValue);
+            case EMAIL -> validatePattern(asString(rawValue), EMAIL_PATTERN, "not a valid email address");
+            case PHONE_NUMBER -> validatePattern(asString(rawValue), PHONE_PATTERN, "not a valid phone number");
+            case NUMBER -> parseNumber(rawValue).toPlainString();
+            case CURRENCY -> encodeCurrency(rawValue);
+            case DATE -> parseDate(rawValue).toString();
+            case DATETIME -> parseDateTime(rawValue).toString();
+            case TIME -> parseTime(rawValue).toString();
+            case SELECT_SINGLE, SELECT_MULTIPLE, CALCULATED -> throw new IllegalStateException(
+                    "a CALCULATED property's resultType must be a simple scalar type, never SELECT_*/CALCULATED: " + property.getResultType());
+        };
+    }
+
+    /** Decodes a CALCULATED property's stored value back under its {@code resultType}, for API response assembly --
+     *  the counterpart to {@link #decode}, which rejects a property whose own {@code propertyType} is CALCULATED. */
+    public Object decodeCalculatedResult(SchemaProperty property, String stored) {
+        return switch (property.getResultType()) {
+            case STRING, EMAIL, PHONE_NUMBER -> stored;
+            case NUMBER, CURRENCY -> new BigDecimal(stored);
+            case DATE -> LocalDate.parse(stored);
+            case DATETIME -> Instant.parse(stored);
+            case TIME -> LocalTime.parse(stored);
+            case SELECT_SINGLE, SELECT_MULTIPLE, CALCULATED -> throw new IllegalStateException(
+                    "a CALCULATED property's resultType must be a simple scalar type, never SELECT_*/CALCULATED: " + property.getResultType());
+        };
+    }
+
     /** Coerces a raw filter/report value (not an instance write) into the Java type a CAST(value) column compares against. */
     public Object parseFilterValue(PropertyType propertyType, Object rawValue) {
         return switch (propertyType) {
