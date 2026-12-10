@@ -18,4 +18,7 @@ public interface SchemaPropertyFormulaDependencyRepository extends JpaRepository
 
     /** Delete-guard: can {@code farSideProperty} be removed, or does some CALCULATED property still read it across an association? */
     boolean existsByFarSideProperty(SchemaProperty farSideProperty);
+
+    /** Recompute trigger: every CALCULATED property (anywhere) that reads {@code farSideProperty} across an association. */
+    List<SchemaPropertyFormulaDependency> findByFarSideProperty(SchemaProperty farSideProperty);
 }
