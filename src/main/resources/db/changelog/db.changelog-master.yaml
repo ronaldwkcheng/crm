@@ -13,3 +13,5 @@ databaseChangeLog:
       file: db/changelog/006-webhook-schema-scope.yaml
   - include:
       file: db/changelog/007-calculated-property.yaml
+  - include:
+      file: db/changelog/008-workflow-tables.yaml
