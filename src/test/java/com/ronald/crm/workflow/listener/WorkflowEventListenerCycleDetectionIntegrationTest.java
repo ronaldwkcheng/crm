@@ -110,6 +110,46 @@ class WorkflowEventListenerCycleDetectionIntegrationTest {
         assertThat(warnings).noneMatch(m -> m.contains("max-chain-depth"));
     }
 
+    @Test
+    void aThreeWorkflowRingCycleIsStoppedAfterOneFullLap() throws Exception {
+        // A chain-containment check could wrongly pass a 2-workflow toggle if it only compared against
+        // the chain's last entry instead of the whole chain (each toggle's "other side" is never the
+        // immediately preceding hop). A 3-node ring -- p1 -> p2 -> p3 -> p1 -- would still slip past a
+        // last-entry-only check (the repeat, p1 -> p2 again, isn't adjacent to the first p1 -> p2 hop
+        // either) the same way, so this doesn't by itself rule out that narrower bug, but it does prove
+        // the guard generalizes past the simplest two-workflow case to a longer lineage.
+        String schema = "wf_ring_cycle_test";
+        createSchema(schema);
+        createProperty(schema, stringProperty("P1", "p1"));
+        createProperty(schema, stringProperty("P2", "p2"));
+        createProperty(schema, stringProperty("P3", "p3"));
+
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "p1 to p2", WorkflowTriggerType.PROPERTY_VALUE_CHANGED, "p1", null,
+                List.of(), List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "p2", "viaP1"))));
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "p2 to p3", WorkflowTriggerType.PROPERTY_VALUE_CHANGED, "p2", null,
+                List.of(), List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "p3", "viaP2"))));
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "p3 to p1", WorkflowTriggerType.PROPERTY_VALUE_CHANGED, "p3", null,
+                List.of(), List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "p1", "viaP3"))));
+
+        long id = createInstance(schema, Map.of("p1", "start", "p2", "start", "p3", "start"));
+        updateInstance(schema, id, Map.of("p1", "go"), 0L);
+
+        String instance = getInstance(schema, id);
+        assertThat(instance).contains("\"p2\":\"viaP1\"");
+        assertThat(instance).contains("\"p3\":\"viaP2\"");
+        assertThat(instance).contains("\"p1\":\"viaP3\"");
+
+        List<String> warnings = logAppender.list.stream()
+                .filter(e -> e.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+        assertThat(warnings).anyMatch(m -> m.contains("cycle detection"));
+        assertThat(warnings).noneMatch(m -> m.contains("max-chain-depth"));
+    }
+
     private SchemaPropertyCreateRequest stringProperty(String displayName, String internalName) {
         return new SchemaPropertyCreateRequest(displayName, internalName, null, null, PropertyType.STRING, null, null, null, null, null, null, null);
     }
