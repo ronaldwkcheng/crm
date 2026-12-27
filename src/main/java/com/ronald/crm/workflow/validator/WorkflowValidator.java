@@ -168,7 +168,7 @@ public class WorkflowValidator {
         action.setActionType(request.actionType());
         switch (request.actionType()) {
             case UPDATE_PROPERTY -> resolveUpdateProperty(schema, triggerEventType, request, action);
-            case CUSTOM -> resolveCustom(triggerEventType, request, action);
+            case CUSTOM -> resolveCustom(request, action);
         }
         return action;
     }
@@ -204,11 +204,7 @@ public class WorkflowValidator {
         action.setValue(canonicalValue);
     }
 
-    private void resolveCustom(WorkflowTriggerType triggerEventType, WorkflowActionRequest request, WorkflowAction action) {
-        if (triggerEventType == WorkflowTriggerType.INSTANCE_DELETED) {
-            throw new ValidationException("CUSTOM cannot be used on an INSTANCE_DELETED-triggered workflow yet: "
-                    + "WorkflowEventListener does not execute any action for that trigger until a later PR");
-        }
+    private void resolveCustom(WorkflowActionRequest request, WorkflowAction action) {
         if (request.handlerKey() == null || request.handlerKey().isBlank()) {
             throw new ValidationException("handlerKey is required for CUSTOM");
         }

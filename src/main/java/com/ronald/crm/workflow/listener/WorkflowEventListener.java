@@ -55,7 +55,11 @@ import org.springframework.transaction.event.TransactionalEventListener;
  *
  * <p>Every matched workflow's conditions are evaluated against one property-value snapshot taken once
  * per triggering event, not re-read after each workflow runs -- so which workflows fire, and against
- * what state, never depends on the order several matched workflows happen to run in.
+ * what state, never depends on the order several matched workflows happen to run in. For
+ * {@code INSTANCE_DELETED} there is nothing left to read from the database by {@code AFTER_COMMIT} (the
+ * instance row and its property values are already gone), so that snapshot is instead
+ * {@link InstanceDeletedEvent#propertyValuesAtDeletion()}, captured by {@code InstanceService#delete}
+ * immediately before it deleted them -- the deleted instance's last known state, not a live read.
  *
  * <p>One workflow failing (any exception from {@link WorkflowActionExecutor#execute}) is logged and
  * skipped, like {@code WebhookDispatchService}/{@code CalculatedPropertyRecomputeListener}'s
@@ -82,34 +86,35 @@ public class WorkflowEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onInstanceCreated(InstanceCreatedEvent event) {
-        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_CREATED, null, event.workflowChain());
+        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_CREATED, null, event.workflowChain(), null);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onInstanceUpdated(InstanceUpdatedEvent event) {
-        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_UPDATED, null, event.workflowChain());
+        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_UPDATED, null, event.workflowChain(), null);
     }
 
-    // INSTANCE_DELETED is matched (so it's visible/listable as a trigger type) but never acted on in
-    // Phase 1/2: the instance row is already gone by AFTER_COMMIT, so there is no live property
-    // snapshot to evaluate conditions against, and WorkflowValidator already guarantees such a
-    // workflow has no UPDATE_PROPERTY action -- the only action type so far -- so there is nothing to
-    // run yet (a future CUSTOM action, see the workflow engine plan's Phase 3, is the real use case).
+    // WorkflowValidator still permanently rejects UPDATE_PROPERTY for an INSTANCE_DELETED-triggered
+    // workflow (nothing left to write once the instance is gone); CUSTOM is the only action type that
+    // can run here, using propertyValuesAtDeletion in place of a live read.
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onInstanceDeleted(InstanceDeletedEvent event) {
-        // no-op for now
+        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_DELETED, null,
+                event.workflowChain(), event.propertyValuesAtDeletion());
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onPropertyValueChanged(InstancePropertyValueChangedEvent event) {
         runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.PROPERTY_VALUE_CHANGED,
-                event.propertyInternalName(), event.workflowChain());
+                event.propertyInternalName(), event.workflowChain(), null);
     }
 
     private void runMatching(String schemaInternalName, Long instanceId, WorkflowTriggerType triggerType,
-                              String changedPropertyInternalName, List<Long> incomingChain) {
+                              String changedPropertyInternalName, List<Long> incomingChain,
+                              Map<String, String> propertyValuesAtDeletion) {
         if (incomingChain.size() >= maxChainDepth) {
             log.warn("Workflow chain truncated by max-chain-depth ({}): schema={}, instanceId={}, chain={}",
                     maxChainDepth, schemaInternalName, instanceId, incomingChain);
@@ -125,7 +130,9 @@ public class WorkflowEventListener {
         }
 
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
-        Map<String, String> currentEncodedValues = loadCurrentPropertyValues(schema, instanceId);
+        Map<String, String> currentEncodedValues = triggerType == WorkflowTriggerType.INSTANCE_DELETED
+                ? propertyValuesAtDeletion
+                : loadCurrentPropertyValues(schema, instanceId);
         for (WorkflowDefinition workflow : matched) {
             if (incomingChain.contains(workflow.getId())) {
                 log.warn("Workflow chain truncated by cycle detection: workflowId={}, name={}, schema={}, instanceId={}, chain={}",
@@ -138,7 +145,7 @@ public class WorkflowEventListener {
                     resultingChain.add(workflow.getId());
                     log.debug("Workflow hop running: workflowId={}, name={}, schema={}, instanceId={}, chain={}",
                             workflow.getId(), workflow.getName(), schemaInternalName, instanceId, resultingChain);
-                    workflowActionExecutor.execute(schema, instanceId, workflow, List.copyOf(resultingChain));
+                    workflowActionExecutor.execute(schema, instanceId, workflow, List.copyOf(resultingChain), propertyValuesAtDeletion);
                 }
             } catch (RuntimeException ex) {
                 log.warn("Workflow execution failed: workflowId={}, name={}, schema={}, instanceId={}: {}",
