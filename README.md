@@ -329,6 +329,26 @@ schema are the same), where it's required: `FORWARD` navigates source→target (
 reports"), `INVERSE` navigates target→source (e.g. "reports to"). Omitting it in that case is a
 400, since the schema alone can't tell which side was meant.
 
+**Cardinality enforcement** on link (409 on violation):
+
+| `cardinality` | Enforced as |
+|---|---|
+| `ONE_TO_ONE` | neither the source nor the target instance may already have a link under this association |
+| `ONE_TO_MANY` | the target instance may not already have a link (one source can link to many targets; a target can have at most one source) |
+| `MANY_TO_MANY` | unconstrained |
+
+Both link and unlink are **idempotent**: linking a pair that's already linked under that
+association succeeds as a no-op (not a duplicate-conflict error), and unlinking a pair that
+isn't linked also succeeds as a no-op (not a 404) — unlike most other delete-style endpoints in
+this API, which 404 on a missing resource.
+
+Linking or unlinking an association **never publishes any domain event** — unlike a direct
+instance create/update/delete, which always does (see [Webhooks](#webhooks) and
+[Workflow engine](#workflow-engine)). There is no `ASSOCIATION_LINKED`/`UNLINKED` webhook or
+workflow trigger type today, and it's also why a `CALCULATED` property whose formula reads an
+association's far side doesn't recompute the moment the link changes — see the compute-timing
+note in [Calculated properties](#calculated-properties).
+
 ## GraphQL API
 
 A single endpoint, `POST /graphql` (GraphiQL at `/graphiql`), backed by Spring for GraphQL
