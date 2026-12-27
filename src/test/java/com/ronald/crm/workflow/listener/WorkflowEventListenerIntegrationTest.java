@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,9 +41,14 @@ import tools.jackson.databind.ObjectMapper;
  * test, no polling/latch is needed here: {@code WorkflowEventListener} is synchronous (not
  * {@code @Async}), so a workflow's effects are already visible by the time the triggering
  * create/update call returns.
+ *
+ * <p>Pins {@code crm.workflow.max-chain-depth} to 1 so every test here (all single-hop scenarios,
+ * except the dedicated single-level-guard test below) runs under the same cap Phase 1 hardcoded.
+ * {@code WorkflowEventListenerChainDepthIntegrationTest} covers propagation beyond one hop.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@TestPropertySource(properties = "crm.workflow.max-chain-depth=1")
 class WorkflowEventListenerIntegrationTest {
 
     @Autowired
@@ -152,9 +158,9 @@ class WorkflowEventListenerIntegrationTest {
         updateInstance(schema, id, Map.of("a", "changed"), 0L);
 
         String instance = getInstance(schema, id);
-        // "a to b" ran (depth 0 -> 1): b became "fromA". Its resulting PROPERTY_VALUE_CHANGED event
-        // carries workflowDepth=1, which the single-level guard drops, so "b to a" never ran: a stays
-        // exactly as the external update left it, never overwritten to "fromB".
+        // "a to b" ran (chain [] -> [aToB]): b became "fromA". Its resulting PROPERTY_VALUE_CHANGED
+        // event carries a chain already at the configured cap of 1, which the depth guard drops, so
+        // "b to a" never ran: a stays exactly as the external update left it, never overwritten to "fromB".
         assertThat(instance).contains("\"a\":\"changed\"");
         assertThat(instance).contains("\"b\":\"fromA\"");
     }
