@@ -15,3 +15,5 @@ databaseChangeLog:
       file: db/changelog/007-calculated-property.yaml
   - include:
       file: db/changelog/008-workflow-tables.yaml
+  - include:
+      file: db/changelog/009-workflow-action-value-column-rename.yaml
