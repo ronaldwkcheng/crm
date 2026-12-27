@@ -176,9 +176,13 @@ Errors (single-item endpoints) return:
 
 | Status | Meaning |
 |---|---|
-| 400 | Validation failure (bad request body, unknown/read-only property, bad enum value, type mismatch) |
-| 404 | Resource not found |
-| 409 | Duplicate `internalName`, delete blocked by dependent data, or a stale `version` (optimistic lock conflict) |
+| 400 | Validation failure (bad request body, unknown/read-only property, bad enum value, type mismatch, or a malformed request argument) |
+| 404 | Resource not found — a schema, property, enum type, association, instance, [webhook](#webhooks) or [workflow](#workflow-engine) alike |
+| 409 | Duplicate `internalName` or registration, delete blocked by dependent data, or a stale `version` (optimistic lock conflict) |
+| 500 | A `CALCULATED` property's formula/dependencies are internally inconsistent in a way every save-time check already passed, and only surfaces when the formula is actually evaluated (see [Calculated properties](#calculated-properties)) — the one case here that isn't the caller's fault |
+
+All four are the same `ApiError` shape shown above, regardless of which feature produced them —
+metadata, instances, webhooks and workflows all funnel through one `GlobalExceptionHandler`.
 
 ### Metadata — Schemas
 
