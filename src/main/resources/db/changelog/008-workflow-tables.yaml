@@ -1,0 +1,71 @@
+databaseChangeLog:
+  - changeSet:
+      id: 008-01-workflow-definition
+      author: ronald
+      changes:
+        - createTable:
+            tableName: workflow_definition
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true } }
+              - column: { name: schema_internal_name, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: name, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: trigger_event_type, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: trigger_property_internal_name, type: VARCHAR(255) }
+              - column: { name: active, type: BOOLEAN, defaultValueBoolean: true, constraints: { nullable: false } }
+              - column: { name: created_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: last_updated_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        # Backs WorkflowDefinitionRepository.findBySchemaInternalNameAndTriggerEventTypeAndActiveTrue,
+        # the per-event lookup WorkflowEventListener runs on every instance write.
+        - createIndex:
+            indexName: ix_workflow_definition_schema_trigger
+            tableName: workflow_definition
+            columns:
+              - column: { name: schema_internal_name }
+              - column: { name: trigger_event_type }
+
+  - changeSet:
+      id: 008-02-workflow-condition
+      author: ronald
+      changes:
+        - createTable:
+            tableName: workflow_condition
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true } }
+              - column: { name: workflow_definition_id, type: BIGINT, constraints: { nullable: false, foreignKeyName: fk_workflow_condition_definition, references: workflow_definition(id) } }
+              - column: { name: property_internal_name, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: operator, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: comparison_value, type: VARCHAR(4000) }
+              - column: { name: created_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: last_updated_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        # Backs loading a WorkflowDefinition's conditions and cascading delete-by-parent.
+        - createIndex:
+            indexName: ix_workflow_condition_definition
+            tableName: workflow_condition
+            columns:
+              - column: { name: workflow_definition_id }
+
+  - changeSet:
+      id: 008-03-workflow-action
+      author: ronald
+      changes:
+        - createTable:
+            tableName: workflow_action
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true } }
+              - column: { name: workflow_definition_id, type: BIGINT, constraints: { nullable: false, foreignKeyName: fk_workflow_action_definition, references: workflow_definition(id) } }
+              - column: { name: sequence_index, type: INT, constraints: { nullable: false } }
+              - column: { name: action_type, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: target_property_internal_name, type: VARCHAR(255) }
+              - column: { name: value, type: VARCHAR(4000) }
+              - column: { name: created_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: last_updated_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        # Backs loading a WorkflowDefinition's actions in sequence order and cascading delete-by-parent.
+        - createIndex:
+            indexName: ix_workflow_action_definition
+            tableName: workflow_action
+            columns:
+              - column: { name: workflow_definition_id }
+              - column: { name: sequence_index }
