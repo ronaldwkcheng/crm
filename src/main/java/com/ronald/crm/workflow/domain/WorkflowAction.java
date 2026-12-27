@@ -14,9 +14,11 @@ import lombok.Setter;
 
 /**
  * One step of a {@link WorkflowDefinition}'s ordered action sequence ({@link #sequenceIndex}, run
- * low to high). {@code UPDATE_PROPERTY} is the only {@link WorkflowActionType} in Phase 1: it sets
- * {@link #targetPropertyInternalName} on the triggering instance to {@link #value} (a canonical
- * encoded string, same convention as {@code InstancePropertyValue#getValue()}).
+ * low to high). {@code UPDATE_PROPERTY} sets {@link #targetPropertyInternalName} on the triggering
+ * instance to {@link #value} (a canonical encoded string, same convention as
+ * {@code InstancePropertyValue#getValue()}). {@code CUSTOM} invokes the registered handler bean named
+ * {@link #handlerKey} with {@link #actionParams} (canonical JSON-encoded {@code Map<String, String>},
+ * see {@code WorkflowActionParamsCodec}).
  */
 @Getter
 @Setter
@@ -44,4 +46,16 @@ public class WorkflowAction extends BaseAuditableEntity {
     /** Required iff {@code actionType == UPDATE_PROPERTY}; enforced in WorkflowValidator. */
     @Column(name = "action_value", length = 4000)
     private String value;
+
+    /**
+     * Required iff {@code actionType == CUSTOM}: the Spring bean name of the {@code
+     * WorkflowActionHandler} to invoke. Not yet checked against an actual registered bean -- that
+     * validation needs the handler registry a later PR adds.
+     */
+    @Column(name = "handler_key", updatable = false)
+    private String handlerKey;
+
+    /** Optional even for {@code CUSTOM}: canonical JSON-encoded {@code Map<String, String>}. */
+    @Column(name = "action_params", length = 4000)
+    private String actionParams;
 }

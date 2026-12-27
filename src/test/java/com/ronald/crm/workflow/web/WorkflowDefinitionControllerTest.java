@@ -25,6 +25,7 @@ import com.ronald.crm.workflow.web.dto.WorkflowDefinitionCreateRequest;
 import com.ronald.crm.workflow.web.dto.WorkflowDefinitionUpdateRequest;
 import jakarta.persistence.EntityManager;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -250,10 +251,84 @@ class WorkflowDefinitionControllerTest {
     }
 
     @Test
+    void rejectsUpdatePropertyActionWithAHandlerKeySet() throws Exception {
+        WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
+                SCHEMA, "n", WorkflowTriggerType.INSTANCE_CREATED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "notes", "x", "notifySlack", null)));
+
+        mockMvc.perform(post("/api/workflows").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rejectsUpdatePropertyActionOnAnInstanceDeletedTrigger() throws Exception {
         WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
                 SCHEMA, "n", WorkflowTriggerType.INSTANCE_DELETED, null, null, List.of(),
                 List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "notes", "x")));
+
+        mockMvc.perform(post("/api/workflows").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void acceptsACustomActionAndRoundTripsItsHandlerKeyAndActionParams() throws Exception {
+        WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
+                SCHEMA, "n", WorkflowTriggerType.INSTANCE_CREATED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, null, null,
+                        "notifySlack", Map.of("channel", "#deals"))));
+
+        mockMvc.perform(post("/api/workflows").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.actions[0].actionType", is("CUSTOM")))
+                .andExpect(jsonPath("$.actions[0].handlerKey", is("notifySlack")))
+                .andExpect(jsonPath("$.actions[0].actionParams.channel", is("#deals")))
+                .andExpect(jsonPath("$.actions[0].targetPropertyInternalName").doesNotExist())
+                .andExpect(jsonPath("$.actions[0].value").doesNotExist());
+    }
+
+    @Test
+    void acceptsACustomActionWithNoActionParams() throws Exception {
+        WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
+                SCHEMA, "n", WorkflowTriggerType.INSTANCE_CREATED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, null, null, "notifySlack", null)));
+
+        mockMvc.perform(post("/api/workflows").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.actions[0].handlerKey", is("notifySlack")))
+                .andExpect(jsonPath("$.actions[0].actionParams").doesNotExist());
+    }
+
+    @Test
+    void rejectsCustomActionWithoutHandlerKey() throws Exception {
+        WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
+                SCHEMA, "n", WorkflowTriggerType.INSTANCE_CREATED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, null, null, null, null)));
+
+        mockMvc.perform(post("/api/workflows").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsCustomActionWithATargetPropertyOrValueSet() throws Exception {
+        WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
+                SCHEMA, "n", WorkflowTriggerType.INSTANCE_CREATED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, "notes", null, "notifySlack", null)));
+
+        mockMvc.perform(post("/api/workflows").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsCustomActionOnAnInstanceDeletedTrigger() throws Exception {
+        WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
+                SCHEMA, "n", WorkflowTriggerType.INSTANCE_DELETED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, null, null, "notifySlack", null)));
 
         mockMvc.perform(post("/api/workflows").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(create)))

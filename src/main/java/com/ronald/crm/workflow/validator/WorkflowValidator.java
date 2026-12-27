@@ -13,6 +13,7 @@ import com.ronald.crm.workflow.domain.WorkflowAction;
 import com.ronald.crm.workflow.domain.WorkflowCondition;
 import com.ronald.crm.workflow.domain.WorkflowDefinition;
 import com.ronald.crm.workflow.domain.WorkflowTriggerType;
+import com.ronald.crm.workflow.service.WorkflowActionParamsCodec;
 import com.ronald.crm.workflow.web.dto.WorkflowActionRequest;
 import com.ronald.crm.workflow.web.dto.WorkflowConditionRequest;
 import com.ronald.crm.workflow.web.dto.WorkflowDefinitionCreateRequest;
@@ -41,6 +42,7 @@ public class WorkflowValidator {
     private final SchemaDefinitionRepository schemaDefinitionRepository;
     private final SchemaPropertyRepository schemaPropertyRepository;
     private final PropertyValueCodec propertyValueCodec;
+    private final WorkflowActionParamsCodec actionParamsCodec;
 
     public SchemaDefinition resolveSchema(String schemaInternalName) {
         return schemaDefinitionRepository.findByInternalName(schemaInternalName)
@@ -158,38 +160,63 @@ public class WorkflowValidator {
     }
 
     private WorkflowAction resolveAction(SchemaDefinition schema, WorkflowTriggerType triggerEventType, WorkflowActionRequest request) {
-        String canonicalValue = switch (request.actionType()) {
-            case UPDATE_PROPERTY -> {
-                if (triggerEventType == WorkflowTriggerType.INSTANCE_DELETED) {
-                    throw new ValidationException("UPDATE_PROPERTY cannot be used on an INSTANCE_DELETED-triggered workflow: "
-                            + "the instance is already gone by the time it runs");
-                }
-                if (request.targetPropertyInternalName() == null || request.targetPropertyInternalName().isBlank()) {
-                    throw new ValidationException("targetPropertyInternalName is required for UPDATE_PROPERTY");
-                }
-                if (request.value() == null) {
-                    throw new ValidationException("value is required for UPDATE_PROPERTY");
-                }
-                SchemaProperty target = findProperty(schema, request.targetPropertyInternalName());
-                if (target.getPropertyType() == PropertyType.CALCULATED) {
-                    throw new ValidationException("targetPropertyInternalName '" + request.targetPropertyInternalName()
-                            + "' is CALCULATED and cannot be written directly");
-                }
-                if (target.getVisibility() == PropertyVisibility.READ_ONLY || target.getVisibility() == PropertyVisibility.HIDDEN) {
-                    throw new ValidationException("targetPropertyInternalName '" + request.targetPropertyInternalName()
-                            + "' is " + target.getVisibility() + " and cannot be written directly");
-                }
-                yield target.getPropertyType() == PropertyType.SELECT_MULTIPLE
-                        ? propertyValueCodec.encode(target, Arrays.asList(request.value().split(",")))
-                        : propertyValueCodec.encode(target, request.value());
-            }
-        };
         WorkflowAction action = new WorkflowAction();
         action.setSequenceIndex(request.sequenceIndex());
         action.setActionType(request.actionType());
+        switch (request.actionType()) {
+            case UPDATE_PROPERTY -> resolveUpdateProperty(schema, triggerEventType, request, action);
+            case CUSTOM -> resolveCustom(triggerEventType, request, action);
+        }
+        return action;
+    }
+
+    private void resolveUpdateProperty(SchemaDefinition schema, WorkflowTriggerType triggerEventType,
+                                        WorkflowActionRequest request, WorkflowAction action) {
+        if (triggerEventType == WorkflowTriggerType.INSTANCE_DELETED) {
+            throw new ValidationException("UPDATE_PROPERTY cannot be used on an INSTANCE_DELETED-triggered workflow: "
+                    + "the instance is already gone by the time it runs");
+        }
+        if (request.targetPropertyInternalName() == null || request.targetPropertyInternalName().isBlank()) {
+            throw new ValidationException("targetPropertyInternalName is required for UPDATE_PROPERTY");
+        }
+        if (request.value() == null) {
+            throw new ValidationException("value is required for UPDATE_PROPERTY");
+        }
+        if (request.handlerKey() != null || request.actionParams() != null) {
+            throw new ValidationException("handlerKey/actionParams must be absent for UPDATE_PROPERTY");
+        }
+        SchemaProperty target = findProperty(schema, request.targetPropertyInternalName());
+        if (target.getPropertyType() == PropertyType.CALCULATED) {
+            throw new ValidationException("targetPropertyInternalName '" + request.targetPropertyInternalName()
+                    + "' is CALCULATED and cannot be written directly");
+        }
+        if (target.getVisibility() == PropertyVisibility.READ_ONLY || target.getVisibility() == PropertyVisibility.HIDDEN) {
+            throw new ValidationException("targetPropertyInternalName '" + request.targetPropertyInternalName()
+                    + "' is " + target.getVisibility() + " and cannot be written directly");
+        }
+        String canonicalValue = target.getPropertyType() == PropertyType.SELECT_MULTIPLE
+                ? propertyValueCodec.encode(target, Arrays.asList(request.value().split(",")))
+                : propertyValueCodec.encode(target, request.value());
         action.setTargetPropertyInternalName(request.targetPropertyInternalName());
         action.setValue(canonicalValue);
-        return action;
+    }
+
+    // The handler registry/invocation itself lands in a later PR; for now this only validates the
+    // shape (handlerKey present, the UPDATE_PROPERTY-only fields absent) and canonicalizes
+    // actionParams, same as every other action field is canonicalized at save time.
+    private void resolveCustom(WorkflowTriggerType triggerEventType, WorkflowActionRequest request, WorkflowAction action) {
+        if (triggerEventType == WorkflowTriggerType.INSTANCE_DELETED) {
+            throw new ValidationException("CUSTOM cannot be used on an INSTANCE_DELETED-triggered workflow yet: "
+                    + "WorkflowEventListener does not execute any action for that trigger until a later PR");
+        }
+        if (request.handlerKey() == null || request.handlerKey().isBlank()) {
+            throw new ValidationException("handlerKey is required for CUSTOM");
+        }
+        if (request.targetPropertyInternalName() != null || request.value() != null) {
+            throw new ValidationException("targetPropertyInternalName/value must be absent for CUSTOM");
+        }
+        action.setHandlerKey(request.handlerKey());
+        action.setActionParams(actionParamsCodec.encode(request.actionParams()));
     }
 
     private String validateEnumMember(SchemaProperty property, String itemValue) {

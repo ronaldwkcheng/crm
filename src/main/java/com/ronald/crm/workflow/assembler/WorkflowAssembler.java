@@ -4,16 +4,21 @@ import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.workflow.domain.WorkflowAction;
 import com.ronald.crm.workflow.domain.WorkflowCondition;
 import com.ronald.crm.workflow.domain.WorkflowDefinition;
+import com.ronald.crm.workflow.service.WorkflowActionParamsCodec;
 import com.ronald.crm.workflow.validator.WorkflowValidator.Resolved;
 import com.ronald.crm.workflow.web.dto.WorkflowActionResponse;
 import com.ronald.crm.workflow.web.dto.WorkflowConditionResponse;
 import com.ronald.crm.workflow.web.dto.WorkflowDefinitionCreateRequest;
 import com.ronald.crm.workflow.web.dto.WorkflowDefinitionResponse;
 import com.ronald.crm.workflow.web.dto.WorkflowDefinitionUpdateRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class WorkflowAssembler {
+
+    private final WorkflowActionParamsCodec actionParamsCodec;
 
     public WorkflowDefinition toEntity(SchemaDefinition schema, WorkflowDefinitionCreateRequest request, Resolved resolved) {
         WorkflowDefinition workflow = new WorkflowDefinition();
@@ -73,6 +78,7 @@ public class WorkflowAssembler {
 
     private WorkflowActionResponse toActionResponse(WorkflowAction action) {
         return new WorkflowActionResponse(
-                action.getSequenceIndex(), action.getActionType(), action.getTargetPropertyInternalName(), action.getValue());
+                action.getSequenceIndex(), action.getActionType(), action.getTargetPropertyInternalName(), action.getValue(),
+                action.getHandlerKey(), actionParamsCodec.decode(action.getActionParams()));
     }
 }
