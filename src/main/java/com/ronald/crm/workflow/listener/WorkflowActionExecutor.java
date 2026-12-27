@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Runs one {@link WorkflowDefinition}'s {@link WorkflowAction}s, in {@code sequenceIndex} order,
@@ -42,7 +44,15 @@ import org.springframework.stereotype.Component;
  *
  * <p>An action that throws aborts the rest of this workflow's actions (a later action may depend on
  * an earlier one having succeeded); the caller catches per workflow, not per action, so one workflow
- * failing does not stop any other workflow matched by the same event.
+ * failing does not stop any other workflow matched by the same event. {@link #execute} runs in its
+ * own {@code REQUIRES_NEW} transaction so that guarantee actually holds: an {@code UPDATE_PROPERTY}
+ * action's {@code InstanceService#update} call is itself {@code @Transactional} (default
+ * {@code REQUIRED} propagation) and, absent this boundary, would join {@code WorkflowEventListener}'s
+ * own {@code REQUIRES_NEW} transaction -- on failure Spring's AOP advice marks that *shared*
+ * transaction rollback-only before the listener's per-workflow {@code catch} ever runs, so even a
+ * caught exception would later cause an {@code UnexpectedRollbackException} at commit time, silently
+ * discarding every other matched workflow's otherwise-successful work. A dedicated {@code REQUIRES_NEW}
+ * transaction per workflow confines that damage to the one workflow that actually failed.
  */
 @Component
 @RequiredArgsConstructor
@@ -54,6 +64,7 @@ public class WorkflowActionExecutor {
     private final Map<String, WorkflowActionHandler> actionHandlers;
     private final InstanceService instanceService;
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void execute(SchemaDefinition schema, Long instanceId, WorkflowDefinition workflow, List<Long> resultingWorkflowChain) {
         for (WorkflowAction action : workflow.getActions()) {
             switch (action.getActionType()) {

@@ -60,6 +60,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * <p>One workflow failing (any exception from {@link WorkflowActionExecutor#execute}) is logged and
  * skipped, like {@code WebhookDispatchService}/{@code CalculatedPropertyRecomputeListener}'s
  * best-effort-per-item precedent: it must not stop any other workflow matched by the same event.
+ * {@code execute} runs in its own {@code REQUIRES_NEW} transaction (see its Javadoc) precisely so a
+ * failure there cannot mark *this* method's own transaction rollback-only and silently roll back a
+ * sibling workflow's otherwise-successful work underneath this {@code catch}.
  */
 @Component
 @RequiredArgsConstructor
