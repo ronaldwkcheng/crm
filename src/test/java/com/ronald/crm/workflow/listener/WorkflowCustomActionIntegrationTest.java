@@ -99,6 +99,33 @@ class WorkflowCustomActionIntegrationTest {
     }
 
     @Test
+    void aCustomActionSeesAnEarlierUpdatePropertyActionsEffectWithinTheSameWorkflow() throws Exception {
+        String schema = "wf_custom_action_sequencing_test";
+        createSchema(schema);
+        createProperty(schema, stringProperty("Status", "status"));
+
+        // sequenceIndex 0 changes "status" before sequenceIndex 1's CUSTOM action runs; each action
+        // re-fetches the instance immediately before it runs (see WorkflowActionExecutor), so the
+        // handler must see "updated", not the "open" the instance was created with.
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "update then notify", WorkflowTriggerType.INSTANCE_CREATED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "status", "updated"),
+                        new WorkflowActionRequest(1, WorkflowActionType.CUSTOM, null, null,
+                                "notifySlack", Map.of("channel", "#deals")))));
+
+        createInstance(schema, Map.of("status", "open"));
+
+        List<String> infoLogs = logAppender.list.stream()
+                .filter(e -> e.getLevel() == Level.INFO)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+        assertThat(infoLogs).anySatisfy(message -> {
+            assertThat(message).contains("status=updated");
+            assertThat(message).doesNotContain("status=open");
+        });
+    }
+
+    @Test
     void aCustomHandlerThrowingAbortsOnlyItsOwnWorkflowsRemainingActionsNotASiblingWorkflow() throws Exception {
         String schema = "wf_custom_action_failure_test";
         createSchema(schema);
