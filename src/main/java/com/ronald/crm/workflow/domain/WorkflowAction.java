@@ -39,7 +39,9 @@ public class WorkflowAction extends BaseAuditableEntity {
     @Column(name = "target_property_internal_name", updatable = false)
     private String targetPropertyInternalName;
 
+    // Named action_value, not value: VALUE is a reserved word in H2 (and several other SQL dialects),
+    // same reason InstancePropertyValue's column is property_value, not value.
     /** Required iff {@code actionType == UPDATE_PROPERTY}; enforced in WorkflowValidator. */
-    @Column(length = 4000)
+    @Column(name = "action_value", length = 4000)
     private String value;
 }
