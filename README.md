@@ -125,6 +125,15 @@ com.ronald.crm
 │   ├── repository
 │   ├── service        validation, EAV <-> Map mapping, CRUD, filter/sort query, reporting, associations
 │   └── web            controllers + request/response DTOs
+├── webhook
+│   ├── domain        Webhook (eventType + url, optionally schema-scoped) + WebhookEventType
+│   ├── repository
+│   ├── validator     WebhookValidator — schema existence + duplicate-registration checks
+│   ├── assembler     WebhookAssembler — DTO <-> entity mapping
+│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDispatchService (delivery)
+│   ├── listener       WebhookEventListener — bridges instance domain events to dispatch
+│   ├── config        async executor + RestClient beans for delivery
+│   └── web            controller + request/response + payload DTOs
 ├── workflow
 │   ├── domain        WorkflowDefinition, WorkflowCondition, WorkflowAction + their enums
 │   ├── repository
@@ -477,6 +486,86 @@ service layer, so REST and GraphQL requests for the same resource share one cach
 never cached — it's high volume and its read patterns (filters, reports) are too varied for
 a simple key-based cache to help. Where one resource's cached response embeds another's data
 (e.g. a schema's response embeds its properties), the owning write path evicts both caches.
+
+## Webhooks
+
+A **webhook** is a subscription: deliver a JSON payload to a URL when something happens to
+instance data. It predates the workflow engine (below) and is registration-only — a subscriber
+just gets notified; it has no conditions or in-app actions of its own.
+
+Base path: `/api/webhooks`
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| POST | `/` | `WebhookCreateRequest` | `eventType`, `url` (absolute, `^https?://`), `schemaInternalName?` |
+| GET | `/?eventType=&schemaInternalName=` | — | paginated list, optionally filtered by either |
+| GET | `/{id}` | — | |
+| DELETE | `/{id}` | — | no update endpoint — delete and re-register to change a subscription |
+
+`eventType` is one of `INSTANCE_CREATED`, `INSTANCE_UPDATED`, `INSTANCE_DELETED`,
+`PROPERTY_VALUE_CHANGED` (`WebhookEventType`) — the same four kinds of instance-layer activity
+`WorkflowTriggerType` triggers on. Metadata-definition changes (Schema/Property/EnumType/
+Association edits) are out of scope — only `SchemaInstance`/`InstancePropertyValue` activity
+publishes an event today.
+
+`schemaInternalName` is optional: omit it to subscribe to the event for every schema, or set it
+(validated against live schema metadata — 404 if unknown) to scope delivery to just that one
+schema. The same `(eventType, url)` pair can be registered once globally and again for a specific
+schema — uniqueness is the 3-column combination `(eventType, url, schemaInternalName)`, not just
+the first two.
+
+### Payload shapes
+
+`INSTANCE_CREATED` / `INSTANCE_UPDATED` / `INSTANCE_DELETED` POST an `InstanceEventPayload`:
+
+```json
+{
+  "eventType": "INSTANCE_UPDATED",
+  "schemaInternalName": "customer",
+  "instanceId": 42,
+  "occurredAt": "2026-12-27T10:15:30Z"
+}
+```
+
+`PROPERTY_VALUE_CHANGED` POSTs one `PropertyValueChangedPayload` **per property that actually
+changed** in that write — an update touching 3 properties where only 1 value actually changed
+fires exactly one of these, not three:
+
+```json
+{
+  "eventType": "PROPERTY_VALUE_CHANGED",
+  "schemaInternalName": "customer",
+  "instanceId": 42,
+  "propertyInternalName": "email",
+  "oldValue": "jane@old.com",
+  "newValue": "jane@example.com",
+  "occurredAt": "2026-12-27T10:15:30Z"
+}
+```
+
+A `CALCULATED` property's value never fires `PROPERTY_VALUE_CHANGED`, however it changes — only
+directly-written properties do (see [Calculated properties](#calculated-properties)).
+
+### Delivery model
+
+- **Async, after commit, best-effort.** The instance layer only publishes a Spring
+  `ApplicationEvent` and knows nothing about webhooks; `WebhookEventListener` bridges that
+  (`@TransactionalEventListener(phase = AFTER_COMMIT)`) to `WebhookDispatchService.dispatch(...)`,
+  which runs `@Async` on a dedicated bounded thread pool (2 core / 10 max threads, a 500-deep
+  queue), kept separate from any other async work in the app. The triggering API call returns
+  immediately — it never waits on subscriber delivery.
+- Each subscriber POST uses a dedicated `RestClient` with a 5s connect / 10s read timeout, so one
+  slow or unreachable subscriber URL can never hang a dispatch thread indefinitely, let alone slow
+  down the write that produced the event.
+- **No retry queue.** A failed delivery (timeout, non-2xx, connection refused) is logged at `WARN`
+  and otherwise dropped — there is no dead-letter store or redelivery today. A rolled-back write
+  never fires a webhook at all (`AFTER_COMMIT` only fires on an actual commit).
+- Subscriber lookups are cached per `eventType:schemaInternalName` key, since the dispatcher looks
+  one up on every matching instance write. Creating or deleting a webhook clears the whole cache
+  rather than evicting a single key, since an all-schema (`schemaInternalName = null`)
+  registration feeds into every per-schema cache entry for its event type — acceptable since
+  webhook registration changes are rare compared to instance writes.
+- Webhooks have no dependents, so deleting one is never blocked.
 
 ## Workflow engine
 
