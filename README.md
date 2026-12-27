@@ -463,11 +463,18 @@ a newly-linked instance's `CALCULATED` value only catches up on its own next cre
 the next time something it depends on changes.
 
 A `CALCULATED` property's value, however it changes, never publishes
-`InstancePropertyValueChangedEvent` and so never fires the `PROPERTY_VALUE_CHANGED` webhook —
-only directly-written properties do. Deleting a property or association still read by some
-`CALCULATED` property's formula is blocked (409), same as deleting anything else still
-referenced by dependent data — cascade included, whether the dependency is same-schema or
-across a different, undeleted schema.
+`InstancePropertyValueChangedEvent` — whether recomputed synchronously on its own instance's
+write or asynchronously by `CalculatedPropertyRecomputeListener` on a dependent instance — and so
+never fires a `PROPERTY_VALUE_CHANGED` [webhook](#webhooks) or [workflow](#workflow-engine); only
+directly-written properties do. For the same reason, `WorkflowValidator` rejects a `CALCULATED`
+property as a workflow's `triggerPropertyInternalName` (that trigger would simply never fire) and
+as an `UPDATE_PROPERTY` action's target (nothing to write to directly) — see
+[Workflow engine](#workflow-engine). A workflow *condition* can still read a `CALCULATED`
+property's current value like any other property, since a condition only reads, never writes.
+
+Deleting a property or association still read by some `CALCULATED` property's formula is blocked
+(409), same as deleting anything else still referenced by dependent data — cascade included,
+whether the dependency is same-schema or across a different, undeleted schema.
 
 ## Optimistic locking
 
