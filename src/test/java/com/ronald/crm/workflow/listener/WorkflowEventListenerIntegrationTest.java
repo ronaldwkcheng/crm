@@ -139,6 +139,30 @@ class WorkflowEventListenerIntegrationTest {
     }
 
     @Test
+    void oneWorkflowThrowingDoesNotStopASiblingWorkflowMatchedByTheSameEvent() throws Exception {
+        String schema = "wf_listener_failure_isolation_test";
+        createSchema(schema);
+        createProperty(schema, stringProperty("Doomed", "doomed"));
+        createProperty(schema, stringProperty("Flag", "flag"));
+
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "targets a property about to be removed", WorkflowTriggerType.INSTANCE_CREATED, null, null,
+                List.of(), List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "doomed", "x"))));
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "still runs despite the sibling above failing", WorkflowTriggerType.INSTANCE_CREATED, null, null,
+                List.of(), List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "flag", "ran"))));
+
+        // WorkflowValidator only checks the target property exists at workflow-save time; deleting it
+        // afterward (allowed today -- no workflow-reference guard on property delete) makes the first
+        // workflow's action fail at execution time with the same IllegalStateException
+        // WorkflowActionExecutor throws for any property removed out from under a saved workflow.
+        mockMvc.perform(delete("/api/metadata/schemas/" + schema + "/properties/doomed")).andExpect(status().isNoContent());
+
+        long id = createInstance(schema, Map.of());
+        assertThat(getInstance(schema, id)).contains("\"flag\":\"ran\"");
+    }
+
+    @Test
     void aWorkflowCausedChangeNeverTriggersAnotherWorkflowOneLevelDown() throws Exception {
         String schema = "wf_listener_single_level_test";
         createSchema(schema);
