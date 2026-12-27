@@ -46,9 +46,12 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * every workflow whose action led, directly or transitively, to it. {@link #maxChainDepth}
  * (configurable via {@code crm.workflow.max-chain-depth}, Phase 1's hardcoded single-level cap of 1
  * was this same guard, just not yet configurable) hard-stops a chain once it reaches that many hops,
- * so a workflow's own resulting instance events don't cascade forever. Cycle detection -- rejecting
- * {@code A -> B -> A} even under the depth cap -- is added in the next PR; for now the depth cap is
- * the chain's only limit.
+ * so a workflow's own resulting instance events don't cascade forever. Cycle detection rejects a
+ * workflow whose id is already in the incoming chain -- {@code A -> B -> A} -- even when still under
+ * the depth cap, so a short cycle doesn't silently run until the cap happens to catch it; only that
+ * one workflow is skipped, not the whole event (another matched workflow not part of the cycle still
+ * runs). Both guards log the chain at {@code WARN} when they truncate it, {@code DEBUG} otherwise, so
+ * a chain's full path is reconstructable from the logs.
  *
  * <p>Every matched workflow's conditions are evaluated against one property-value snapshot taken once
  * per triggering event, not re-read after each workflow runs -- so which workflows fire, and against
@@ -105,6 +108,8 @@ public class WorkflowEventListener {
     private void runMatching(String schemaInternalName, Long instanceId, WorkflowTriggerType triggerType,
                               String changedPropertyInternalName, List<Long> incomingChain) {
         if (incomingChain.size() >= maxChainDepth) {
+            log.warn("Workflow chain truncated by max-chain-depth ({}): schema={}, instanceId={}, chain={}",
+                    maxChainDepth, schemaInternalName, instanceId, incomingChain);
             return;
         }
         List<WorkflowDefinition> candidates = workflowDefinitionRepository
@@ -119,10 +124,17 @@ public class WorkflowEventListener {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         Map<String, String> currentEncodedValues = loadCurrentPropertyValues(schema, instanceId);
         for (WorkflowDefinition workflow : matched) {
+            if (incomingChain.contains(workflow.getId())) {
+                log.warn("Workflow chain truncated by cycle detection: workflowId={}, name={}, schema={}, instanceId={}, chain={}",
+                        workflow.getId(), workflow.getName(), schemaInternalName, instanceId, incomingChain);
+                continue;
+            }
             try {
                 if (matchesConditions(workflow, currentEncodedValues)) {
                     List<Long> resultingChain = new ArrayList<>(incomingChain);
                     resultingChain.add(workflow.getId());
+                    log.debug("Workflow hop running: workflowId={}, name={}, schema={}, instanceId={}, chain={}",
+                            workflow.getId(), workflow.getName(), schemaInternalName, instanceId, resultingChain);
                     workflowActionExecutor.execute(schema, instanceId, workflow, List.copyOf(resultingChain));
                 }
             } catch (RuntimeException ex) {
