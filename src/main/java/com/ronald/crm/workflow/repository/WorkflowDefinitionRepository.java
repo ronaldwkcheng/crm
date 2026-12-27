@@ -15,4 +15,8 @@ public interface WorkflowDefinitionRepository extends JpaRepository<WorkflowDefi
     // might fire for one schema+trigger combination.
     List<WorkflowDefinition> findBySchemaInternalNameAndTriggerEventTypeAndActiveTrue(
             String schemaInternalName, WorkflowTriggerType triggerEventType);
+
+    // Backs WorkflowReferenceCheckerImpl's property-delete guard: whether any workflow on this schema
+    // still triggers on PROPERTY_VALUE_CHANGED for the property being deleted.
+    boolean existsBySchemaInternalNameAndTriggerPropertyInternalName(String schemaInternalName, String triggerPropertyInternalName);
 }
