@@ -48,9 +48,9 @@ public class WorkflowAction extends BaseAuditableEntity {
     private String value;
 
     /**
-     * Required iff {@code actionType == CUSTOM}: the Spring bean name of the {@code
-     * WorkflowActionHandler} to invoke. Not yet checked against an actual registered bean -- that
-     * validation needs the handler registry a later PR adds.
+     * Required iff {@code actionType == CUSTOM}: the Spring bean name of the registered
+     * {@code WorkflowActionHandler} to invoke; {@code WorkflowValidator} rejects an unknown one at
+     * save time.
      */
     @Column(name = "handler_key", updatable = false)
     private String handlerKey;

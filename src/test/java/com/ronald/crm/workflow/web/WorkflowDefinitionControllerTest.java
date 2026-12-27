@@ -325,6 +325,17 @@ class WorkflowDefinitionControllerTest {
     }
 
     @Test
+    void rejectsCustomActionWithAnUnregisteredHandlerKey() throws Exception {
+        WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
+                SCHEMA, "n", WorkflowTriggerType.INSTANCE_CREATED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, null, null, "noSuchHandler", null)));
+
+        mockMvc.perform(post("/api/workflows").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rejectsCustomActionOnAnInstanceDeletedTrigger() throws Exception {
         WorkflowDefinitionCreateRequest create = new WorkflowDefinitionCreateRequest(
                 SCHEMA, "n", WorkflowTriggerType.INSTANCE_DELETED, null, null, List.of(),

@@ -6,12 +6,11 @@ package com.ronald.crm.workflow.domain;
  *
  * <ul>
  *   <li>{@code UPDATE_PROPERTY} -- sets a property on the triggering instance to a literal value.
- *   <li>{@code CUSTOM} -- invokes a registered {@code WorkflowActionHandler} Spring bean by
+ *   <li>{@code CUSTOM} -- invokes the registered {@code WorkflowActionHandler} Spring bean named by
  *       {@link WorkflowAction#getHandlerKey()}, never arbitrary script execution: a handler is
  *       application code the dev team already wrote, compiled, reviewed and deployed, not something a
- *       workflow author supplies at save time. The handler-registry lookup/invocation itself lands in
- *       a later PR; for now this action type exists so {@code WorkflowValidator} can accept and store
- *       it.
+ *       workflow author supplies at save time -- {@code WorkflowValidator} rejects an unknown
+ *       {@code handlerKey} at save time.
  * </ul>
  */
 public enum WorkflowActionType {
