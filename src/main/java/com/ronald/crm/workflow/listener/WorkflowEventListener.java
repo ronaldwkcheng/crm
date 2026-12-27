@@ -13,6 +13,7 @@ import com.ronald.crm.workflow.domain.WorkflowCondition;
 import com.ronald.crm.workflow.domain.WorkflowDefinition;
 import com.ronald.crm.workflow.domain.WorkflowTriggerType;
 import com.ronald.crm.workflow.repository.WorkflowDefinitionRepository;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,13 +39,16 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * <p>Fires only {@link TransactionPhase#AFTER_COMMIT} (a rolled-back write never triggers a workflow
  * for data that was never actually persisted), in its own {@code REQUIRES_NEW} transaction -- same
  * post-commit pattern as {@code CalculatedPropertyRecomputeListener} -- but deliberately NOT
- * {@code @Async}: Phase 1 workflows are synchronous and immediate, so their effects are visible before
- * the original API call returns.
+ * {@code @Async}: workflows are synchronous and immediate, so their effects are visible before the
+ * original API call returns.
  *
- * <p>Phase 1 is single-level: {@link #MAX_WORKFLOW_DEPTH} hard-stops any event whose
- * {@code workflowDepth} is already at the cap, so a workflow action's own resulting instance event
- * never triggers another workflow (including itself). Phase 2 replaces this fixed constant with a
- * configurable chain depth plus cycle detection.
+ * <p>Phase 2 ("workflow-triggers-workflow"): an event's {@code workflowChain} is the ordered ids of
+ * every workflow whose action led, directly or transitively, to it. {@link #maxChainDepth}
+ * (configurable via {@code crm.workflow.max-chain-depth}, Phase 1's hardcoded single-level cap of 1
+ * was this same guard, just not yet configurable) hard-stops a chain once it reaches that many hops,
+ * so a workflow's own resulting instance events don't cascade forever. Cycle detection -- rejecting
+ * {@code A -> B -> A} even under the depth cap -- is added in the next PR; for now the depth cap is
+ * the chain's only limit.
  *
  * <p>Every matched workflow's conditions are evaluated against one property-value snapshot taken once
  * per triggering event, not re-read after each workflow runs -- so which workflows fire, and against
@@ -58,7 +63,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class WorkflowEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(WorkflowEventListener.class);
-    private static final int MAX_WORKFLOW_DEPTH = 1;
+
+    @Value("${crm.workflow.max-chain-depth:5}")
+    private int maxChainDepth;
 
     private final WorkflowDefinitionRepository workflowDefinitionRepository;
     private final SchemaDefinitionService schemaDefinitionService;
@@ -69,20 +76,20 @@ public class WorkflowEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onInstanceCreated(InstanceCreatedEvent event) {
-        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_CREATED, null, event.workflowDepth());
+        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_CREATED, null, event.workflowChain());
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onInstanceUpdated(InstanceUpdatedEvent event) {
-        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_UPDATED, null, event.workflowDepth());
+        runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.INSTANCE_UPDATED, null, event.workflowChain());
     }
 
     // INSTANCE_DELETED is matched (so it's visible/listable as a trigger type) but never acted on in
-    // Phase 1: the instance row is already gone by AFTER_COMMIT, so there is no live property snapshot
-    // to evaluate conditions against, and WorkflowValidator already guarantees such a workflow has no
-    // UPDATE_PROPERTY action -- the only Phase 1 action type -- so there is nothing to run yet (a
-    // future CUSTOM action, see the workflow engine plan's Phase 3, is the real use case).
+    // Phase 1/2: the instance row is already gone by AFTER_COMMIT, so there is no live property
+    // snapshot to evaluate conditions against, and WorkflowValidator already guarantees such a
+    // workflow has no UPDATE_PROPERTY action -- the only action type so far -- so there is nothing to
+    // run yet (a future CUSTOM action, see the workflow engine plan's Phase 3, is the real use case).
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceDeleted(InstanceDeletedEvent event) {
         // no-op for now
@@ -92,12 +99,12 @@ public class WorkflowEventListener {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onPropertyValueChanged(InstancePropertyValueChangedEvent event) {
         runMatching(event.schemaInternalName(), event.instanceId(), WorkflowTriggerType.PROPERTY_VALUE_CHANGED,
-                event.propertyInternalName(), event.workflowDepth());
+                event.propertyInternalName(), event.workflowChain());
     }
 
     private void runMatching(String schemaInternalName, Long instanceId, WorkflowTriggerType triggerType,
-                              String changedPropertyInternalName, int workflowDepth) {
-        if (workflowDepth >= MAX_WORKFLOW_DEPTH) {
+                              String changedPropertyInternalName, List<Long> incomingChain) {
+        if (incomingChain.size() >= maxChainDepth) {
             return;
         }
         List<WorkflowDefinition> candidates = workflowDefinitionRepository
@@ -114,7 +121,9 @@ public class WorkflowEventListener {
         for (WorkflowDefinition workflow : matched) {
             try {
                 if (matchesConditions(workflow, currentEncodedValues)) {
-                    workflowActionExecutor.execute(schema, instanceId, workflow, workflowDepth + 1);
+                    List<Long> resultingChain = new ArrayList<>(incomingChain);
+                    resultingChain.add(workflow.getId());
+                    workflowActionExecutor.execute(schema, instanceId, workflow, List.copyOf(resultingChain));
                 }
             } catch (RuntimeException ex) {
                 log.warn("Workflow execution failed: workflowId={}, name={}, schema={}, instanceId={}: {}",

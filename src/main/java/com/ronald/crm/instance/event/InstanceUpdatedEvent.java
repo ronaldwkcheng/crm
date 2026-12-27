@@ -1,11 +1,13 @@
 package com.ronald.crm.instance.event;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Published after an instance update transaction commits; consumed by the webhook dispatcher and
- * {@code WorkflowEventListener}. {@code workflowDepth} is 0 for a direct API update and 1 for one
- * caused by a {@code WorkflowAction}; see {@code WorkflowEventListener}'s single-level recursion guard.
+ * {@code WorkflowEventListener}. {@code workflowChain} is the ordered ids of every
+ * {@code WorkflowDefinition} whose action led, directly or transitively, to this event -- empty for a
+ * direct API update; see {@code WorkflowEventListener}'s chain-depth and cycle guards.
  */
-public record InstanceUpdatedEvent(String schemaInternalName, Long instanceId, Instant occurredAt, int workflowDepth) {
+public record InstanceUpdatedEvent(String schemaInternalName, Long instanceId, Instant occurredAt, List<Long> workflowChain) {
 }
