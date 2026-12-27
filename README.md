@@ -498,11 +498,15 @@ whether the dependency is same-schema or across a different, undeleted schema.
 
 ## Optimistic locking
 
-Every entity carries a `@Version`. Update requests must include the `version` read from the
-last GET; a stale version returns `409`. For instances specifically, updating property
-values doesn't touch any column on the `schema_instance` row itself (only sibling EAV rows
-change), so the version bump there is done with an explicit, atomically-guarded bulk UPDATE
-rather than relying on JPA's automatic dirty-checking.
+Every entity carries a `@Version` (`BaseAuditableEntity`, extended by every metadata, instance
+and [workflow](#workflow-engine)/[webhook](#webhooks) entity alike). Update requests must
+include the `version` read from the last GET; a stale version returns `409`
+(`ObjectOptimisticLockingFailureException`, mapped the same way for every resource type). For
+instances specifically, updating property values doesn't touch any column on the
+`schema_instance` row itself (only sibling EAV rows change), so the version bump there is done
+with an explicit, atomically-guarded bulk UPDATE rather than relying on JPA's automatic
+dirty-checking. A `Webhook` carries `@Version` too, but has no update endpoint (register a new
+one, delete the old), so it never actually surfaces there.
 
 ## Caching
 
@@ -513,6 +517,15 @@ service layer, so REST and GraphQL requests for the same resource share one cach
 never cached — it's high volume and its read patterns (filters, reports) are too varied for
 a simple key-based cache to help. Where one resource's cached response embeds another's data
 (e.g. a schema's response embeds its properties), the owning write path evicts both caches.
+
+The same pattern extends to [webhook](#webhooks) subscriber lookups
+(`WebhookService.findSubscribers`, cache name `webhookSubscribers`, keyed by
+`eventType:schemaInternalName`), read on every matching instance write just like metadata;
+registering or deleting a webhook clears that whole cache rather than evicting one key (see
+[Webhooks](#webhooks) for why).
+**Workflow definitions are not cached at all** — `WorkflowEventListener` queries
+`WorkflowDefinitionRepository` directly on every matching instance write, unlike the metadata and
+webhook-subscriber lookups it otherwise parallels. No caching has been added for it so far.
 
 ## Webhooks
 
