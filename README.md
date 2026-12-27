@@ -125,6 +125,15 @@ com.ronald.crm
 │   ├── repository
 │   ├── service        validation, EAV <-> Map mapping, CRUD, filter/sort query, reporting, associations
 │   └── web            controllers + request/response DTOs
+├── workflow
+│   ├── domain        WorkflowDefinition, WorkflowCondition, WorkflowAction + their enums
+│   ├── repository
+│   ├── validator     WorkflowValidator — validates + canonicalizes a workflow against live schema metadata
+│   ├── assembler     WorkflowAssembler — DTO <-> entity mapping
+│   ├── service       WorkflowDefinitionService (CRUD), WorkflowActionParamsCodec
+│   ├── listener      WorkflowEventListener (matches + fires) and WorkflowActionExecutor (runs actions)
+│   ├── handler       WorkflowActionHandler SPI + sample CUSTOM handler beans (e.g. notifySlack)
+│   └── web           controller + request/response DTOs
 └── graphql           GraphQL controllers (@QueryMapping/@MutationMapping) over the same
                       metadata/instance services, custom Long/DateTime/JSON scalars, and the
                       GraphQL exception mapping — see "GraphQL API" below
@@ -468,6 +477,180 @@ service layer, so REST and GraphQL requests for the same resource share one cach
 never cached — it's high volume and its read patterns (filters, reports) are too varied for
 a simple key-based cache to help. Where one resource's cached response embeds another's data
 (e.g. a schema's response embeds its properties), the owning write path evicts both caches.
+
+## Workflow engine
+
+A **workflow** automates instance-level side effects the way Salesforce Process Builder or
+HubSpot Workflows do: *when* something happens to an instance of a schema, *if* its current
+property values match some conditions, *then* run a sequence of actions against that instance —
+no code, just REST/GraphQL-configured metadata, in the same style as schemas and properties.
+
+Base path: `/api/workflows`
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| POST | `/` | `WorkflowDefinitionCreateRequest` | `schemaInternalName`, `name`, `triggerEventType`, `triggerPropertyInternalName?`, `active?` (default `true`), `conditions[]`, `actions[]` |
+| GET | `/?schemaInternalName=` | — | paginated list, optionally filtered by schema |
+| GET | `/{id}` | — | |
+| PUT | `/{id}` | `WorkflowDefinitionUpdateRequest` | `name`, `active`, `conditions[]`, `actions[]`, `version` — fully replaces conditions/actions; `schemaInternalName`/`triggerEventType`/`triggerPropertyInternalName` are immutable |
+| DELETE | `/{id}` | — | |
+
+### Trigger (the "when")
+
+`triggerEventType` is one of:
+
+| `triggerEventType` | Fires when |
+|---|---|
+| `INSTANCE_CREATED` | an instance of `schemaInternalName` is created |
+| `INSTANCE_UPDATED` | an instance of `schemaInternalName` is updated |
+| `INSTANCE_DELETED` | an instance of `schemaInternalName` is deleted |
+| `PROPERTY_VALUE_CHANGED` | `triggerPropertyInternalName` changes on an instance of `schemaInternalName` |
+
+`triggerPropertyInternalName` is required iff `triggerEventType=PROPERTY_VALUE_CHANGED` (and
+must be absent otherwise), and can't name a `CALCULATED` property — a recompute never fires
+`PROPERTY_VALUE_CHANGED`. For `INSTANCE_DELETED`, the instance is already gone by the time the
+workflow runs, so conditions and `CUSTOM` actions see the instance's *last known* property
+values (captured immediately before deletion), not a live read, and `UPDATE_PROPERTY` actions
+are rejected outright (see Actions below).
+
+### Conditions (the "if")
+
+`conditions[]` is a list of AND-combined guards, each `{ "propertyInternalName", "operator",
+"comparisonValue?" }`, evaluated against the triggering instance's *current* value of that
+property (its encoded form is resolved once per event, so condition order never affects which
+workflows match). `operator` is one of:
+
+| `operator` | Meaning | `comparisonValue` |
+|---|---|---|
+| `EQUALS` / `NOT_EQUALS` | value equals/doesn't equal `comparisonValue` | required; rejected on a `SELECT_MULTIPLE` property (use `CONTAINS`/`NOT_CONTAINS`) |
+| `CONTAINS` / `NOT_CONTAINS` | a `SELECT_MULTIPLE` property's selections do/don't include `comparisonValue` | required; only valid on `SELECT_MULTIPLE` |
+| `IS_NULL` / `IS_NOT_NULL` | value is/isn't null | must be absent |
+
+An empty `conditions[]` list means the workflow always runs when its trigger matches.
+
+### Actions (the "then")
+
+`actions[]` is an ordered sequence (`sequenceIndex`, unique, low to high) run against the
+triggering instance. `actionType` is one of:
+
+| `actionType` | What it does | Fields |
+|---|---|---|
+| `UPDATE_PROPERTY` | writes a literal `value` to `targetPropertyInternalName` on the triggering instance, through the real instance-update path (so it still dispatches webhooks and recomputes `CALCULATED` properties, like a direct API write) | `targetPropertyInternalName`, `value` — rejected if the target is `CALCULATED`, `READ_ONLY`/`HIDDEN`, or the workflow's `triggerEventType` is `INSTANCE_DELETED` (nothing left to write to) |
+| `CUSTOM` | invokes a registered `WorkflowActionHandler` Spring bean by name | `handlerKey`, `actionParams?` (freeform `Map<String, String>`) — `handlerKey` must match an actual registered bean (`WorkflowValidator` rejects an unknown one at save time); never arbitrary script execution, only application code the dev team already wrote and deployed |
+
+For a `SELECT_MULTIPLE` target property, `UPDATE_PROPERTY`'s `value` is a comma-joined list of
+`itemValue`s, same convention instance writes use. An action that throws aborts the rest of
+*that workflow's* remaining actions, but never stops another workflow matched by the same
+event — each matched workflow runs in its own transaction.
+
+A sample `CUSTOM` handler, `notifySlack` (`NotifySlackWorkflowActionHandler`), ships as a stand-in
+for a real Slack integration: it logs the channel/message/property values it would have sent.
+
+### Implementing a `CUSTOM` action
+
+A `CUSTOM` action is deliberately **not** scriptable at save time — there's no expression
+language or sandboxed interpreter a workflow author can type into `actionParams`. Instead, a
+developer implements `WorkflowActionHandler` as a Spring bean, and workflows reference it by that
+bean's name as `handlerKey`. This keeps execution to code the dev team already wrote, compiled,
+reviewed and deployed, never something supplied at workflow-configuration time.
+
+1. **Implement the interface** (`com.ronald.crm.workflow.handler.WorkflowActionHandler`),
+   registered as a named `@Component` — the bean name *is* the `handlerKey`:
+
+   ```java
+   @Component("createFollowUpTask")
+   public class CreateFollowUpTaskWorkflowActionHandler implements WorkflowActionHandler {
+
+       private final InstanceService instanceService;
+
+       public CreateFollowUpTaskWorkflowActionHandler(InstanceService instanceService) {
+           this.instanceService = instanceService;
+       }
+
+       @Override
+       public void execute(WorkflowActionContext context) {
+           String assignee = context.actionParams().getOrDefault("assignee", "unassigned");
+           Map<String, Object> taskProperties = Map.of(
+                   "subject", "Follow up on " + context.schemaInternalName() + " #" + context.instanceId(),
+                   "assignee", assignee);
+           instanceService.create("task", new InstanceCreateRequest(taskProperties));
+       }
+   }
+   ```
+
+2. **Read what the trigger gives you** from `WorkflowActionContext`:
+
+   | Field | Contents |
+   |---|---|
+   | `schemaInternalName()` / `instanceId()` | which instance triggered the workflow |
+   | `propertyValues()` | the triggering instance's current property values, decoded to their raw Java shape (`BigDecimal`, `LocalDate`, etc. — not `PropertyValueCodec`'s canonical strings), same as an `InstanceResponse`; for an `INSTANCE_DELETED`-triggered workflow this is the instance's *last known* values (it's already gone by the time a `CUSTOM` action runs), not a live read |
+   | `actionParams()` | the `Map<String, String>` configured on this specific `WorkflowAction` (never `null`; empty map when none were set) — the handler's own free-form config, e.g. a Slack channel, a task assignee, a template key |
+
+3. **Let failures throw.** An exception aborts the rest of *that workflow's* remaining actions
+   (a later action may depend on this one), but `WorkflowEventListener` catches it per workflow,
+   so it never stops a sibling workflow matched by the same event, nor the original write. Do not
+   swallow exceptions inside the handler just to be "safe" — a silently-failed side effect is
+   worse than a logged one.
+4. **Keep it synchronous and fast.** Handlers run inline, in the same request-independent
+   transaction as the rest of that workflow's actions. A handler that needs to do slow work
+   (an outbound HTTP call, a large batch job) should dispatch it asynchronously itself rather than
+   block here.
+5. **Reference it from a workflow**, exactly like the `notifySlack` example above, by the bean
+   name chosen in step 1:
+
+   ```json
+   { "sequenceIndex": 0, "actionType": "CUSTOM", "handlerKey": "createFollowUpTask",
+     "actionParams": { "assignee": "jane.doe" } }
+   ```
+
+   `WorkflowValidator` resolves `handlerKey` against the live set of registered
+   `WorkflowActionHandler` beans at save time (an injected `Map<String, WorkflowActionHandler>`,
+   keyed by bean name) and rejects an unknown one with a 400 — so a typo'd `handlerKey`, or one
+   for a handler that was since renamed/removed, is caught at workflow-save time, not at the next
+   time the trigger fires.
+
+No other wiring is needed: no registry to update by hand, no enum to extend — Spring's
+`Map<String, WorkflowActionHandler>` autowiring picks up every bean of that type automatically,
+the same pattern `instanceHandlers`/webhook dispatch beans in this codebase already use.
+
+### Execution model
+
+- Runs **after commit** of the triggering write, in its own transaction — a rolled-back write
+  never fires a workflow, and a workflow's effects (e.g. a chained `UPDATE_PROPERTY`) are
+  visible by the time the original API call returns (synchronous, not `@Async`).
+- **Workflow chains**: an `UPDATE_PROPERTY`/instance-CRUD action can itself trigger another
+  workflow (e.g. workflow A updates a property that workflow B's `PROPERTY_VALUE_CHANGED`
+  trigger watches). `crm.workflow.max-chain-depth` (default `5`) hard-stops a chain once it
+  reaches that many hops; **cycle detection** independently rejects re-running a workflow whose
+  id is already in the chain that led to it (`A → B → A`), even under the depth cap — only that
+  one workflow is skipped, not the whole event.
+- An inactive workflow (`active: false`) is never matched, but stays editable/re-activatable.
+- Deleting a schema property still referenced by any workflow (its trigger, a condition, or an
+  `UPDATE_PROPERTY` target) is blocked (409), same as other dependent-data guards.
+
+### Example — flag orders placed with no address on file
+
+```json
+POST /api/workflows
+{
+  "schemaInternalName": "customer",
+  "name": "Flag customers with no address",
+  "triggerEventType": "PROPERTY_VALUE_CHANGED",
+  "triggerPropertyInternalName": "phone",
+  "conditions": [
+    { "propertyInternalName": "address", "operator": "IS_NULL" }
+  ],
+  "actions": [
+    { "sequenceIndex": 0, "actionType": "CUSTOM", "handlerKey": "notifySlack",
+      "actionParams": { "channel": "#sales", "message": "Customer updated their phone but has no address on file" } }
+  ]
+}
+```
+
+`WorkflowConditionOperator` has no numeric comparison operator today — only
+`EQUALS`/`NOT_EQUALS`/`CONTAINS`/`NOT_CONTAINS`/`IS_NULL`/`IS_NOT_NULL` — so a threshold-style
+check (e.g. "amount > 1000") isn't expressible directly; `EQUALS` against a known value (e.g. a
+`SELECT_SINGLE` status) is the closest fit for an exact-match condition.
 
 ## Pre-built Customer schema
 
