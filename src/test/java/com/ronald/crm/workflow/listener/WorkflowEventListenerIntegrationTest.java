@@ -140,18 +140,33 @@ class WorkflowEventListenerIntegrationTest {
         assertThat(getInstance(schema, id)).doesNotContain("\"flag\"");
     }
 
-    // A test that made an UPDATE_PROPERTY action's target property unwritable after the workflow was
-    // saved (to force a failure at execution time, proving a sibling workflow still runs) used to live
-    // here. It was removed: any exception InstanceService.update(...) itself throws (e.g. the
-    // ValidationException writing to a READ_ONLY property gets) is thrown from inside a @Transactional
-    // method that joins WorkflowEventListener's own REQUIRES_NEW transaction, which marks that whole
-    // transaction rollback-only before WorkflowEventListener's per-workflow try/catch ever sees the
-    // exception -- so even though the catch block runs and the sibling workflow's action succeeds
-    // afterward, the shared transaction fails to commit (UnexpectedRollbackException) and silently
-    // discards both workflows' writes. That is a real bug in the "one workflow failing doesn't stop a
-    // sibling" guarantee, tracked for a dedicated fix; WorkflowCustomActionIntegrationTest still proves
-    // the guarantee today using a CUSTOM action, whose handler can throw without ever entering a
-    // @Transactional method, so it doesn't trip this bug.
+    @Test
+    void oneWorkflowThrowingDoesNotStopASiblingWorkflowMatchedByTheSameEvent() throws Exception {
+        String schema = "wf_listener_failure_isolation_test";
+        createSchema(schema);
+        createProperty(schema, stringProperty("Notes", "notes"));
+        createProperty(schema, stringProperty("Flag", "flag"));
+
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "targets a property that becomes unwritable", WorkflowTriggerType.INSTANCE_CREATED, null, null,
+                List.of(), List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "notes", "x"))));
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "still runs despite the sibling above failing", WorkflowTriggerType.INSTANCE_CREATED, null, null,
+                List.of(), List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "flag", "ran"))));
+
+        // WorkflowValidator only checks the target property is writable at workflow-save time; making
+        // it READ_ONLY afterward makes the first workflow's action fail at execution time with the
+        // same ValidationException a direct API write to a READ_ONLY property would get.
+        // WorkflowActionExecutor#execute runs each workflow in its own REQUIRES_NEW transaction
+        // precisely so this failure can't poison the sibling workflow's own write underneath it.
+        mockMvc.perform(put("/api/metadata/schemas/" + schema + "/properties/notes").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new SchemaPropertyUpdateRequest("Notes", null, null, PropertyVisibility.READ_ONLY, false, 0L))))
+                .andExpect(status().isOk());
+
+        long id = createInstance(schema, Map.of());
+        assertThat(getInstance(schema, id)).contains("\"flag\":\"ran\"");
+    }
 
     @Test
     void aWorkflowCausedChangeNeverTriggersAnotherWorkflowOneLevelDown() throws Exception {
