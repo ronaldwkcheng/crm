@@ -814,10 +814,46 @@ Seeded via Liquibase (`src/main/resources/db/changelog/003-seed-customer-schema.
 | Address | `address` | STRING | no |
 | Phone | `phone` | PHONE_NUMBER | no |
 
+This is the only seed data in the app: no `CALCULATED` property, [webhook](#webhooks) or
+[workflow](#workflow-engine) ships pre-configured for `customer` (or any schema) — those are all
+demonstrated below against this one schema, but registered by hand, the same way an application
+built on this backend would register its own.
+
 ```bash
 curl -X POST http://localhost:8080/api/data/customer/instances \
   -H "Content-Type: application/json" \
   -d '{"properties":{"firstName":"Jane","lastName":"Doe","email":"jane@example.com"}}'
+```
+
+A full walkthrough, against this one pre-built schema, registering a webhook and a workflow and
+then triggering both with a single instance update:
+
+```bash
+# 1. Register a webhook for any property change on a customer (see Webhooks)
+curl -X POST http://localhost:8080/api/webhooks \
+  -H "Content-Type: application/json" \
+  -d '{"eventType":"PROPERTY_VALUE_CHANGED","url":"https://example.com/hooks/customer","schemaInternalName":"customer"}'
+
+# 2. Register the workflow from the Workflow engine example above: flag a customer whose
+#    phone just changed but who still has no address on file
+curl -X POST http://localhost:8080/api/workflows \
+  -H "Content-Type: application/json" \
+  -d '{
+        "schemaInternalName": "customer",
+        "name": "Flag customers with no address",
+        "triggerEventType": "PROPERTY_VALUE_CHANGED",
+        "triggerPropertyInternalName": "phone",
+        "conditions": [{ "propertyInternalName": "address", "operator": "IS_NULL" }],
+        "actions": [{ "sequenceIndex": 0, "actionType": "CUSTOM", "handlerKey": "notifySlack",
+          "actionParams": { "channel": "#sales", "message": "Customer updated their phone but has no address on file" } }]
+      }'
+
+# 3. Update the Jane Doe instance's phone (id 1, assuming a fresh database) — no address was
+#    ever set, so this single write both POSTs to the webhook URL above (best-effort, async) and
+#    runs the workflow's notifySlack action (synchronous; check the application log for it)
+curl -X PUT http://localhost:8080/api/data/customer/instances/1 \
+  -H "Content-Type: application/json" \
+  -d '{"properties":{"phone":"+1-555-0100"},"version":0}'
 ```
 
 ## Further reference
