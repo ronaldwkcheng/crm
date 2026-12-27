@@ -383,6 +383,18 @@ and `Association`, plus `createInstance`/`updateInstance`/`deleteInstance` and
 endpoints — those remain REST-only; GraphQL already lets a client batch independent
 mutations into one request via aliases.
 
+A [`CALCULATED` property](#calculated-properties)'s `resultType`/`formulaExpression`/
+`formulaDependencies` are first-class fields on the same `Property` query type and
+create/update input types REST uses — full parity there, same validation, same
+`FormulaEvaluationService` underneath.
+
+[Webhooks](#webhooks) and the [workflow engine](#workflow-engine) are **REST-only**: neither
+appears anywhere in `schema.graphqls`, so `/api/webhooks` and `/api/workflows` have no GraphQL
+equivalent — a webhook or workflow is always registered through REST. Once registered, though,
+each still fires on instance data created, updated or deleted through a GraphQL mutation exactly
+as it would through REST, since both sit downstream of the same instance-layer domain events,
+published once per write regardless of which transport made it.
+
 Example — create a Customer instance, then query it back:
 
 ```graphql
@@ -406,12 +418,16 @@ query {
 ```
 
 **Errors**: GraphQL responses are always `200 OK`; failures appear in the response's
-`errors[]` array instead of an HTTP status. `GraphQlExceptionResolver` maps the same
+`errors[]` array instead of an HTTP status. `GraphQlExceptionResolver` maps most of the same
 exceptions `GlobalExceptionHandler` maps for REST, using Spring GraphQL's `errorType`
 (`NOT_FOUND`, `BAD_REQUEST`) plus an `extensions.classification` of `CONFLICT` for
 duplicate-name, cardinality, and stale-`version` failures (GraphQL has no 409 equivalent)
 and an `extensions.details` list for multi-message validation failures, mirroring the REST
-`ApiError` shape as closely as the transport allows.
+`ApiError` shape as closely as the transport allows. One REST case is *not* mirrored: a
+`CALCULATED` property's internally-inconsistent formula ([the 500 case](#rest-api)) has no
+`GraphQlExceptionResolver` branch, so it falls through to Spring GraphQL's default
+internal-error handling — a generic masked message, not `CalculatedPropertyEvaluationException`'s
+actual, actionable one the REST 500 response carries.
 
 ## Calculated properties
 
