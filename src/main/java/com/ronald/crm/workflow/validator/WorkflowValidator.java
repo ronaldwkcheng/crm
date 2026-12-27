@@ -13,6 +13,7 @@ import com.ronald.crm.workflow.domain.WorkflowAction;
 import com.ronald.crm.workflow.domain.WorkflowCondition;
 import com.ronald.crm.workflow.domain.WorkflowDefinition;
 import com.ronald.crm.workflow.domain.WorkflowTriggerType;
+import com.ronald.crm.workflow.handler.WorkflowActionHandler;
 import com.ronald.crm.workflow.service.WorkflowActionParamsCodec;
 import com.ronald.crm.workflow.web.dto.WorkflowActionRequest;
 import com.ronald.crm.workflow.web.dto.WorkflowConditionRequest;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -43,6 +45,7 @@ public class WorkflowValidator {
     private final SchemaPropertyRepository schemaPropertyRepository;
     private final PropertyValueCodec propertyValueCodec;
     private final WorkflowActionParamsCodec actionParamsCodec;
+    private final Map<String, WorkflowActionHandler> actionHandlers;
 
     public SchemaDefinition resolveSchema(String schemaInternalName) {
         return schemaDefinitionRepository.findByInternalName(schemaInternalName)
@@ -201,9 +204,6 @@ public class WorkflowValidator {
         action.setValue(canonicalValue);
     }
 
-    // The handler registry/invocation itself lands in a later PR; for now this only validates the
-    // shape (handlerKey present, the UPDATE_PROPERTY-only fields absent) and canonicalizes
-    // actionParams, same as every other action field is canonicalized at save time.
     private void resolveCustom(WorkflowTriggerType triggerEventType, WorkflowActionRequest request, WorkflowAction action) {
         if (triggerEventType == WorkflowTriggerType.INSTANCE_DELETED) {
             throw new ValidationException("CUSTOM cannot be used on an INSTANCE_DELETED-triggered workflow yet: "
@@ -214,6 +214,10 @@ public class WorkflowValidator {
         }
         if (request.targetPropertyInternalName() != null || request.value() != null) {
             throw new ValidationException("targetPropertyInternalName/value must be absent for CUSTOM");
+        }
+        if (!actionHandlers.containsKey(request.handlerKey())) {
+            throw new ValidationException(
+                    "handlerKey '" + request.handlerKey() + "' does not match any registered WorkflowActionHandler bean");
         }
         action.setHandlerKey(request.handlerKey());
         action.setActionParams(actionParamsCodec.encode(request.actionParams()));
