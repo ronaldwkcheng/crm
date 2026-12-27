@@ -2,8 +2,8 @@ package com.ronald.crm.workflow.listener;
 
 import com.ronald.crm.instance.service.InstanceService;
 import com.ronald.crm.instance.service.PropertyValueCodec;
-import com.ronald.crm.instance.web.dto.InstanceResponse;
 import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
+import com.ronald.crm.metadata.domain.PropertyType;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.metadata.domain.SchemaProperty;
 import com.ronald.crm.metadata.repository.SchemaPropertyRepository;
@@ -12,6 +12,7 @@ import com.ronald.crm.workflow.domain.WorkflowDefinition;
 import com.ronald.crm.workflow.handler.WorkflowActionContext;
 import com.ronald.crm.workflow.handler.WorkflowActionHandler;
 import com.ronald.crm.workflow.service.WorkflowActionParamsCodec;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +35,11 @@ import org.springframework.transaction.annotation.Transactional;
  * property values plus the action's {@code actionParams}. {@code WorkflowValidator} already rejects an
  * unregistered {@code handlerKey} at save time, but the lookup here still defends against the bean
  * having been removed/renamed since -- same reason {@code executeUpdateProperty} re-resolves its
- * target property instead of trusting it still exists.
+ * target property instead of trusting it still exists. For an {@code INSTANCE_DELETED}-triggered
+ * workflow the instance is already gone, so {@code preDeletionPropertySnapshot} (non-null only in that
+ * case) is decoded and used in place of a live {@code InstanceService#get} read -- the deleted
+ * instance's last known property values, same as {@code WorkflowEventListener} used to match this
+ * workflow's conditions.
  *
  * <p>{@code resultingWorkflowChain} is {@code workflow}'s own id appended to whatever chain led to it
  * running (computed by the caller, {@code WorkflowEventListener}), and is what every instance event
@@ -65,11 +70,12 @@ public class WorkflowActionExecutor {
     private final InstanceService instanceService;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void execute(SchemaDefinition schema, Long instanceId, WorkflowDefinition workflow, List<Long> resultingWorkflowChain) {
+    public void execute(SchemaDefinition schema, Long instanceId, WorkflowDefinition workflow, List<Long> resultingWorkflowChain,
+                         Map<String, String> preDeletionPropertySnapshot) {
         for (WorkflowAction action : workflow.getActions()) {
             switch (action.getActionType()) {
                 case UPDATE_PROPERTY -> executeUpdateProperty(schema, instanceId, action, resultingWorkflowChain);
-                case CUSTOM -> executeCustom(schema, instanceId, action);
+                case CUSTOM -> executeCustom(schema, instanceId, action, preDeletionPropertySnapshot);
             }
         }
     }
@@ -86,15 +92,31 @@ public class WorkflowActionExecutor {
         instanceService.update(schema.getInternalName(), instanceId, request, resultingWorkflowChain);
     }
 
-    private void executeCustom(SchemaDefinition schema, Long instanceId, WorkflowAction action) {
+    private void executeCustom(SchemaDefinition schema, Long instanceId, WorkflowAction action, Map<String, String> preDeletionPropertySnapshot) {
         WorkflowActionHandler handler = actionHandlers.get(action.getHandlerKey());
         if (handler == null) {
             throw new IllegalStateException(
                     "workflow action references a handler no longer registered: " + action.getHandlerKey());
         }
-        InstanceResponse instance = instanceService.get(schema.getInternalName(), instanceId);
+        Map<String, Object> propertyValues = preDeletionPropertySnapshot != null
+                ? decodePreDeletionSnapshot(schema, preDeletionPropertySnapshot)
+                : instanceService.get(schema.getInternalName(), instanceId).properties();
         Map<String, String> actionParams = actionParamsCodec.decode(action.getActionParams());
         handler.execute(new WorkflowActionContext(
-                schema.getInternalName(), instanceId, instance.properties(), actionParams == null ? Map.of() : actionParams));
+                schema.getInternalName(), instanceId, propertyValues, actionParams == null ? Map.of() : actionParams));
+    }
+
+    private Map<String, Object> decodePreDeletionSnapshot(SchemaDefinition schema, Map<String, String> encodedSnapshot) {
+        Map<String, Object> decoded = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : encodedSnapshot.entrySet()) {
+            SchemaProperty property = schemaPropertyRepository
+                    .findBySchemaDefinitionAndInternalName(schema, entry.getKey())
+                    .orElseThrow(() -> new IllegalStateException("workflow action's pre-deletion snapshot references a property no "
+                            + "longer on schema '" + schema.getInternalName() + "': " + entry.getKey()));
+            decoded.put(entry.getKey(), property.getPropertyType() == PropertyType.CALCULATED
+                    ? propertyValueCodec.decodeCalculatedResult(property, entry.getValue())
+                    : propertyValueCodec.decode(property, entry.getValue()));
+        }
+        return decoded;
     }
 }

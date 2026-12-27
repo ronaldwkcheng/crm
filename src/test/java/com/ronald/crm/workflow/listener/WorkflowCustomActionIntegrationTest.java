@@ -15,9 +15,11 @@ import com.ronald.crm.metadata.domain.PropertyType;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyCreateRequest;
 import com.ronald.crm.workflow.domain.WorkflowActionType;
+import com.ronald.crm.workflow.domain.WorkflowConditionOperator;
 import com.ronald.crm.workflow.domain.WorkflowTriggerType;
 import com.ronald.crm.workflow.handler.NotifySlackWorkflowActionHandler;
 import com.ronald.crm.workflow.web.dto.WorkflowActionRequest;
+import com.ronald.crm.workflow.web.dto.WorkflowConditionRequest;
 import com.ronald.crm.workflow.web.dto.WorkflowDefinitionCreateRequest;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -148,6 +150,58 @@ class WorkflowCustomActionIntegrationTest {
         String instance = getInstance(schema, id);
         assertThat(instance).doesNotContain("\"notes\":\"shouldNotRun\"");
         assertThat(instance).contains("\"flag\":\"ran\"");
+    }
+
+    @Test
+    void customActionOnInstanceDeletedSeesTheDeletedInstancesLastKnownPropertyValues() throws Exception {
+        String schema = "wf_custom_action_instance_deleted_test";
+        createSchema(schema);
+        createProperty(schema, stringProperty("Status", "status"));
+
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "notify on delete", WorkflowTriggerType.INSTANCE_DELETED, null, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, null, null,
+                        "notifySlack", Map.of("channel", "#deals", "message", "a deal was removed")))));
+
+        long id = createInstance(schema, Map.of("status", "open"));
+        mockMvc.perform(delete("/api/data/" + schema + "/instances/" + id)).andExpect(status().isNoContent());
+
+        // The instance (and its property values) is already gone by the time this AFTER_COMMIT listener
+        // runs; the handler must still see "status=open" from InstanceDeletedEvent's pre-deletion
+        // snapshot, not an empty/missing properties map.
+        List<String> infoLogs = logAppender.list.stream()
+                .filter(e -> e.getLevel() == Level.INFO)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+        assertThat(infoLogs).anySatisfy(message -> {
+            assertThat(message).contains("schema=" + schema);
+            assertThat(message).contains("channel=#deals");
+            assertThat(message).contains("status=open");
+        });
+    }
+
+    @Test
+    void workflowConditionOnInstanceDeletedIsEvaluatedAgainstTheLastKnownPropertyValues() throws Exception {
+        String schema = "wf_custom_action_instance_deleted_condition_test";
+        createSchema(schema);
+        createProperty(schema, stringProperty("Status", "status"));
+
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "notify only if status was closed", WorkflowTriggerType.INSTANCE_DELETED, null, null,
+                List.of(new WorkflowConditionRequest("status", WorkflowConditionOperator.EQUALS, "closed")),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, null, null, "notifySlack", Map.of()))));
+
+        long openId = createInstance(schema, Map.of("status", "open"));
+        mockMvc.perform(delete("/api/data/" + schema + "/instances/" + openId)).andExpect(status().isNoContent());
+        long closedId = createInstance(schema, Map.of("status", "closed"));
+        mockMvc.perform(delete("/api/data/" + schema + "/instances/" + closedId)).andExpect(status().isNoContent());
+
+        List<String> infoLogs = logAppender.list.stream()
+                .filter(e -> e.getLevel() == Level.INFO)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+        assertThat(infoLogs).hasSize(1);
+        assertThat(infoLogs.get(0)).contains("instanceId=" + closedId);
     }
 
     private SchemaPropertyCreateRequest stringProperty(String displayName, String internalName) {
