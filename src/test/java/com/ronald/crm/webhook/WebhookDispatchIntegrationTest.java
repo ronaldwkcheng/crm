@@ -2,13 +2,18 @@ package com.ronald.crm.webhook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
 import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
+import com.ronald.crm.metadata.domain.FormulaDependencyType;
+import com.ronald.crm.metadata.domain.PropertyType;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
+import com.ronald.crm.metadata.web.dto.SchemaPropertyCreateRequest;
+import com.ronald.crm.metadata.web.dto.SchemaPropertyFormulaDependencyRequest;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
 import com.sun.net.httpserver.HttpServer;
@@ -28,6 +33,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -116,16 +122,56 @@ class WebhookDispatchIntegrationTest {
     }
 
     @Test
-    void deletingAnInstanceDispatchesInstanceDeletedWebhook() throws Exception {
+    void deletingAnInstanceDispatchesItsLastPropertyValues() throws Exception {
         try (RecordingServer server = new RecordingServer(1)) {
             registerWebhook(WebhookEventType.INSTANCE_DELETED, server.url());
+            long instanceId = createCustomer(Map.of("firstName", "Katherine", "lastName", "Coleman", "birthDate", "1918-08-26"));
+            updateCustomer(instanceId, Map.of("lastName", "Johnson"), 0L);
 
-            long instanceId = createCustomer(Map.of("firstName", "Katherine", "lastName", "Johnson"));
             instanceIdsToDelete.remove(instanceId);
             mockMvc.perform(delete("/api/data/customer/instances/" + instanceId)).andExpect(status().isNoContent());
 
             assertThat(server.awaitRequests(1)).isTrue();
-            assertThat(server.firstBody()).contains("\"eventType\":\"INSTANCE_DELETED\"");
+            JsonNode body = objectMapper.readTree(server.firstBody());
+            assertThat(body.get("eventType").asString()).isEqualTo("INSTANCE_DELETED");
+            assertThat(body.get("schemaInternalName").asString()).isEqualTo("customer");
+            assertThat(body.get("instanceId").asLong()).isEqualTo(instanceId);
+            assertThat(body.has("occurredAt")).isTrue();
+            assertThat(body.get("historicalProperties")).isEqualTo(objectMapper.readTree(
+                    "{\"firstName\":\"Katherine\",\"lastName\":\"Johnson\",\"birthDate\":\"1918-08-26\"}"));
+        }
+    }
+
+    @Test
+    void theDeletedInstancesValuesMatchItsLastResponseIncludingCalculatedOnes() throws Exception {
+        String schema = "webhook_delete_values_test";
+        mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SchemaDefinitionCreateRequest(schema, schema, null, null))))
+                .andExpect(status().isCreated());
+        try (RecordingServer server = new RecordingServer(1)) {
+            createProperty(schema, new SchemaPropertyCreateRequest(
+                    "Amount", "amount", null, null, PropertyType.NUMBER, null, null, null, null, null, null, null));
+            createProperty(schema, new SchemaPropertyCreateRequest(
+                    "Doubled", "doubled", null, null, PropertyType.CALCULATED, null, null, null, null,
+                    PropertyType.NUMBER, "prop('amount') + prop('amount')",
+                    List.of(new SchemaPropertyFormulaDependencyRequest(FormulaDependencyType.PROPERTY, "amount", null, null))));
+            registerWebhook(WebhookEventType.INSTANCE_DELETED, server.url(), schema);
+            JsonNode created = objectMapper.readTree(mockMvc.perform(post("/api/data/" + schema + "/instances")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new InstanceCreateRequest(Map.of("amount", "12.5")))))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString());
+            String url = "/api/data/" + schema + "/instances/" + created.get("id").asLong();
+            JsonNode lastResponse = objectMapper.readTree(mockMvc.perform(get(url)).andReturn().getResponse().getContentAsString());
+
+            mockMvc.perform(delete(url)).andExpect(status().isNoContent());
+
+            assertThat(server.awaitRequests(1)).isTrue();
+            JsonNode properties = objectMapper.readTree(server.firstBody()).get("historicalProperties");
+            assertThat(properties).isEqualTo(lastResponse.get("properties"));
+            assertThat(properties.get("doubled").asDouble()).isEqualTo(25.0);
+        } finally {
+            mockMvc.perform(delete("/api/metadata/schemas/" + schema + "?cascade=true"));
         }
     }
 
@@ -177,6 +223,12 @@ class WebhookDispatchIntegrationTest {
         long id = objectMapper.readTree(response).get("id").asLong();
         instanceIdsToDelete.push(id);
         return id;
+    }
+
+    private void createProperty(String schema, SchemaPropertyCreateRequest request) throws Exception {
+        mockMvc.perform(post("/api/metadata/schemas/" + schema + "/properties").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
     }
 
     private void updateCustomer(long instanceId, Map<String, Object> properties, long version) throws Exception {
