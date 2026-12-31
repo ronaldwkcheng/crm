@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -185,6 +186,42 @@ class WebhookDispatchIntegrationTest {
     }
 
     @Test
+    void deletingASchemaDispatchesInstanceDeletedForEachOfItsInstances() throws Exception {
+        // More than the dispatch executor can queue (500), so one event per instance would lose some.
+        int count = 600;
+        String schema = "webhook_schema_delete_test";
+        mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SchemaDefinitionCreateRequest(schema, schema, null, null))))
+                .andExpect(status().isCreated());
+        try (RecordingServer server = new RecordingServer(count)) {
+            createProperty(schema, new SchemaPropertyCreateRequest(
+                    "Number", "number", null, null, PropertyType.NUMBER, null, null, null, null, null, null, null));
+            Map<Long, Integer> numberByInstanceId = new HashMap<>();
+            for (int i = 0; i < count; i++) {
+                String response = mockMvc.perform(post("/api/data/" + schema + "/instances").contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(new InstanceCreateRequest(Map.of("number", String.valueOf(i))))))
+                        .andExpect(status().isCreated())
+                        .andReturn().getResponse().getContentAsString();
+                numberByInstanceId.put(objectMapper.readTree(response).get("id").asLong(), i);
+            }
+            registerWebhook(WebhookEventType.INSTANCE_DELETED, server.url(), schema);
+
+            mockMvc.perform(delete("/api/metadata/schemas/" + schema + "?cascade=true")).andExpect(status().isNoContent());
+
+            assertThat(server.awaitRequests(count, 30_000)).isTrue();
+            Map<Long, Integer> received = new HashMap<>();
+            for (String body : server.allBodies()) {
+                JsonNode event = objectMapper.readTree(body);
+                assertThat(event.get("eventType").asString()).isEqualTo("INSTANCE_DELETED");
+                received.put(event.get("instanceId").asLong(), event.get("historicalProperties").get("number").asInt());
+            }
+            assertThat(received).isEqualTo(numberByInstanceId);
+        } finally {
+            mockMvc.perform(delete("/api/metadata/schemas/" + schema + "?cascade=true"));
+        }
+    }
+
+    @Test
     void aWebhookScopedToTheMatchingSchemaReceivesTheEvent() throws Exception {
         try (RecordingServer server = new RecordingServer(1)) {
             registerWebhook(WebhookEventType.INSTANCE_CREATED, server.url(), "customer");
@@ -301,6 +338,12 @@ class WebhookDispatchIntegrationTest {
             boolean reached = latch.await(timeoutMillis, TimeUnit.MILLISECONDS);
             synchronized (bodies) {
                 return reached && bodies.size() >= count;
+            }
+        }
+
+        List<String> allBodies() {
+            synchronized (bodies) {
+                return List.copyOf(bodies);
             }
         }
 
