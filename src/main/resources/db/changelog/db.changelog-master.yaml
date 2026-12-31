@@ -14,12 +14,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/007-calculated-property.yaml
   - include:
-      file: db/changelog/008-workflow-tables.yaml
-  - include:
-      file: db/changelog/009-workflow-action-value-column-rename.yaml
-  - include:
-      file: db/changelog/010-workflow-action-custom-columns.yaml
-  - include:
       file: db/changelog/011-webhook-delivery-table.yaml
   - include:
       file: db/changelog/012-webhook-delivery-as-log.yaml
