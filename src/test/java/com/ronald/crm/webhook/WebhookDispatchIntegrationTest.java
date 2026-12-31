@@ -33,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -54,6 +55,9 @@ class WebhookDispatchIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private final Deque<Long> instanceIdsToDelete = new ArrayDeque<>();
     private final Deque<Long> webhookIdsToDelete = new ArrayDeque<>();
 
@@ -63,7 +67,10 @@ class WebhookDispatchIntegrationTest {
             mockMvc.perform(delete("/api/data/customer/instances/" + instanceIdsToDelete.pop()));
         }
         while (!webhookIdsToDelete.isEmpty()) {
-            mockMvc.perform(delete("/api/webhooks/" + webhookIdsToDelete.pop()));
+            long id = webhookIdsToDelete.pop();
+            mockMvc.perform(delete("/api/webhooks/" + id));
+            // A webhook deleted along with its schema leaves its delivery log behind.
+            jdbcTemplate.update("delete from webhook_delivery where webhook_id = ?", id);
         }
     }
 
@@ -204,7 +211,7 @@ class WebhookDispatchIntegrationTest {
                         .andReturn().getResponse().getContentAsString();
                 numberByInstanceId.put(objectMapper.readTree(response).get("id").asLong(), i);
             }
-            registerWebhook(WebhookEventType.INSTANCE_DELETED, server.url(), schema);
+            long webhookId = registerWebhook(WebhookEventType.INSTANCE_DELETED, server.url(), schema);
 
             mockMvc.perform(delete("/api/metadata/schemas/" + schema + "?cascade=true")).andExpect(status().isNoContent());
 
@@ -215,7 +222,38 @@ class WebhookDispatchIntegrationTest {
                 assertThat(event.get("eventType").asString()).isEqualTo("INSTANCE_DELETED");
                 received.put(event.get("instanceId").asLong(), event.get("historicalProperties").get("number").asInt());
             }
+            // The webhook was registered for just this schema, so it goes with it, but not before its last events.
             assertThat(received).isEqualTo(numberByInstanceId);
+            mockMvc.perform(get("/api/webhooks/" + webhookId)).andExpect(status().isNotFound());
+        } finally {
+            mockMvc.perform(delete("/api/metadata/schemas/" + schema + "?cascade=true"));
+        }
+    }
+
+    @Test
+    void aDeletedSchemasWebhooksDoNotReceiveEventsOfANewSchemaWithTheSameName() throws Exception {
+        String schema = "webhook_schema_reuse_test";
+        try (RecordingServer scoped = new RecordingServer(2);
+             RecordingServer allSchemas = new RecordingServer(2)) {
+            createSchema(schema);
+            long scopedId = registerWebhook(WebhookEventType.INSTANCE_CREATED, scoped.url(), schema);
+            long allSchemasId = registerWebhook(WebhookEventType.INSTANCE_CREATED, allSchemas.url());
+            long customerId = registerWebhook(WebhookEventType.INSTANCE_UPDATED, scoped.url(), "customer");
+            createEmptyInstance(schema);
+            mockMvc.perform(delete("/api/metadata/schemas/" + schema)).andExpect(status().isConflict());
+            mockMvc.perform(get("/api/webhooks/" + scopedId)).andExpect(status().isOk());
+
+            mockMvc.perform(delete("/api/metadata/schemas/" + schema + "?cascade=true")).andExpect(status().isNoContent());
+            mockMvc.perform(get("/api/webhooks/" + scopedId)).andExpect(status().isNotFound());
+            mockMvc.perform(get("/api/webhooks/" + allSchemasId)).andExpect(status().isOk());
+            mockMvc.perform(get("/api/webhooks/" + customerId)).andExpect(status().isOk());
+
+            createSchema(schema);
+            createEmptyInstance(schema);
+            assertThat(allSchemas.awaitRequests(2)).isTrue();
+            // Grace period for a wrong second request still in flight.
+            assertThat(scoped.awaitRequests(2, 500)).isFalse();
+            assertThat(scoped.allBodies()).hasSize(1);
         } finally {
             mockMvc.perform(delete("/api/metadata/schemas/" + schema + "?cascade=true"));
         }
@@ -271,6 +309,18 @@ class WebhookDispatchIntegrationTest {
         return id;
     }
 
+    private void createSchema(String schema) throws Exception {
+        mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SchemaDefinitionCreateRequest(schema, schema, null, null))))
+                .andExpect(status().isCreated());
+    }
+
+    private void createEmptyInstance(String schema) throws Exception {
+        mockMvc.perform(post("/api/data/" + schema + "/instances").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceCreateRequest(Map.of()))))
+                .andExpect(status().isCreated());
+    }
+
     private JsonNode getProperties(String instanceUrl) throws Exception {
         return objectMapper.readTree(mockMvc.perform(get(instanceUrl)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString()).get("properties");
@@ -293,16 +343,18 @@ class WebhookDispatchIntegrationTest {
                 .andExpect(status().isOk());
     }
 
-    private void registerWebhook(WebhookEventType eventType, String url) throws Exception {
-        registerWebhook(eventType, url, null);
+    private long registerWebhook(WebhookEventType eventType, String url) throws Exception {
+        return registerWebhook(eventType, url, null);
     }
 
-    private void registerWebhook(WebhookEventType eventType, String url, String schemaInternalName) throws Exception {
+    private long registerWebhook(WebhookEventType eventType, String url, String schemaInternalName) throws Exception {
         String response = mockMvc.perform(post("/api/webhooks").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new WebhookCreateRequest(eventType, url, schemaInternalName))))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        webhookIdsToDelete.push(objectMapper.readTree(response).get("id").asLong());
+        long id = objectMapper.readTree(response).get("id").asLong();
+        webhookIdsToDelete.push(id);
+        return id;
     }
 
     /** A throwaway local HTTP server that records every request body it receives. */

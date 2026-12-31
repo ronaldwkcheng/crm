@@ -622,7 +622,8 @@ directly-written properties do (see [Calculated properties](#calculated-properti
   app stops are lost, and so are new ones while 1000 are already in progress. Don't rely on webhooks
   alone where every event matters.
 - **Deleting a schema with `cascade=true`** sends an `INSTANCE_DELETED` for each instance deleted with
-  it. Deliveries beyond the 1000 in progress are recorded as `FAILED` and not sent, so a very large
+  it, then removes the webhooks registered for just that schema, with or without `cascade`. All-schema
+  webhooks stay. Deliveries beyond the 1000 in progress are recorded as `FAILED` and not sent, so a very large
   schema can miss some.
 - **Events can arrive twice or out of order**, e.g. when a subscriber handles a request but times out
   before answering. Every attempt of a delivery carries the same `X-Webhook-Delivery-Id` header: use
@@ -633,7 +634,8 @@ directly-written properties do (see [Calculated properties](#calculated-properti
   record; nothing is sent from it.
 - **The log is cleaned up daily** (03:00 server time), since payloads can contain property values:
   `SUCCEEDED` rows are deleted after 7 days, all others after 30. `crm.webhook.log.*` sets the time
-  and both periods. Deleting a webhook deletes its rows right away.
+  and both periods. Deleting a webhook deletes its rows right away,
+  except when it goes with its schema: its last events may still be on their way.
 - **A subscriber may write back to the CRM, but there is no loop protection.** Its writes fire
   webhooks like any other, possibly the same one again. `INSTANCE_UPDATED` fires on every update,
   even one that changes nothing; `PROPERTY_VALUE_CHANGED` only fires when a value really changed, so

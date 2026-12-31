@@ -8,6 +8,7 @@ import com.ronald.crm.metadata.domain.PropertyType;
 import com.ronald.crm.metadata.domain.SchemaAssociation;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.metadata.domain.SchemaProperty;
+import com.ronald.crm.metadata.event.SchemaDeletedEvent;
 import com.ronald.crm.metadata.repository.SchemaAssociationRepository;
 import com.ronald.crm.metadata.repository.SchemaDefinitionRepository;
 import com.ronald.crm.metadata.repository.SchemaPropertyFormulaDependencyRepository;
@@ -24,6 +25,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,7 @@ public class SchemaDefinitionService {
     private final CacheManager cacheManager;
     private final SchemaDefinitionValidator schemaDefinitionValidator;
     private final SchemaDefinitionAssembler schemaDefinitionAssembler;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Caching(
             put = @CachePut(cacheNames = CacheNames.SCHEMAS, key = "#result.internalName()"),
@@ -134,6 +137,7 @@ public class SchemaDefinitionService {
             }
         }
         schemaDefinitionRepository.delete(schema);
+        eventPublisher.publishEvent(new SchemaDeletedEvent(internalName));
     }
 
     private void evictCache(String cacheName) {
