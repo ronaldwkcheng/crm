@@ -19,8 +19,6 @@ import com.ronald.crm.metadata.web.dto.SchemaDefinitionResponse;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionUpdateRequest;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
@@ -41,7 +39,6 @@ public class SchemaDefinitionService {
     private final SchemaPropertyRepository schemaPropertyRepository;
     private final SchemaPropertyFormulaDependencyRepository schemaPropertyFormulaDependencyRepository;
     private final InstanceExistenceChecker instanceExistenceChecker;
-    private final CacheManager cacheManager;
     private final SchemaDefinitionValidator schemaDefinitionValidator;
     private final SchemaDefinitionAssembler schemaDefinitionAssembler;
     private final ApplicationEventPublisher eventPublisher;
@@ -77,13 +74,7 @@ public class SchemaDefinitionService {
         return schemaDefinitionAssembler.toResponse(schemaDefinitionRepository.saveAndFlush(schema));
     }
 
-    @Caching(evict = {
-            @CacheEvict(cacheNames = CacheNames.SCHEMAS, key = "#internalName"),
-            @CacheEvict(cacheNames = CacheNames.SCHEMA_LISTS, allEntries = true),
-            // Cascade-deletes this schema's properties, so their cached list goes with it. Individual
-            // cached property lookups (by schema+property key) are left to expire via the cache TTL.
-            @CacheEvict(cacheNames = CacheNames.SCHEMA_PROPERTY_LISTS, key = "#internalName")
-    })
+    /** The caches are evicted by {@link com.ronald.crm.metadata.listener.SchemaCacheEvictionListener}. */
     public void delete(String internalName, boolean cascade) {
         SchemaDefinition schema = findByInternalNameOrThrow(internalName);
         schemaDefinitionValidator.validateDelete(schema, cascade);
@@ -132,19 +123,10 @@ public class SchemaDefinitionService {
             }
             if (!associations.isEmpty()) {
                 schemaAssociationRepository.deleteAll(associations);
-                evictCache(CacheNames.ASSOCIATIONS);
-                evictCache(CacheNames.ASSOCIATION_LISTS);
             }
         }
         schemaDefinitionRepository.delete(schema);
         eventPublisher.publishEvent(new SchemaDeletedEvent(internalName));
-    }
-
-    private void evictCache(String cacheName) {
-        Cache cache = cacheManager.getCache(cacheName);
-        if (cache != null) {
-            cache.clear();
-        }
     }
 
     public SchemaDefinition findByInternalNameOrThrow(String internalName) {
