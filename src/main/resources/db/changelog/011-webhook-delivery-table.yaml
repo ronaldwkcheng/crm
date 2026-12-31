@@ -1,0 +1,35 @@
+databaseChangeLog:
+  - changeSet:
+      id: 011-01-webhook-delivery
+      author: ronald
+      changes:
+        - createTable:
+            tableName: webhook_delivery
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true } }
+              # Deliberately no foreign key: rows are inserted inside the instance write's own transaction
+              # from a cached subscriber list, so a just-deleted webhook must not make that write fail.
+              - column: { name: webhook_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: event_type, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: payload, type: CLOB, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: attempt_count, type: INT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: next_attempt_at, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: last_http_status, type: INT }
+              - column: { name: last_error, type: VARCHAR(1000) }
+              - column: { name: created_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: last_updated_date, type: TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+        # Backs the poll for due deliveries.
+        - createIndex:
+            indexName: ix_webhook_delivery_status_next_attempt
+            tableName: webhook_delivery
+            columns:
+              - column: { name: status }
+              - column: { name: next_attempt_at }
+        # Backs removing a webhook's deliveries along with it.
+        - createIndex:
+            indexName: ix_webhook_delivery_webhook
+            tableName: webhook_delivery
+            columns:
+              - column: { name: webhook_id }

@@ -126,13 +126,13 @@ com.ronald.crm
 │   ├── service        validation, EAV <-> Map mapping, CRUD, filter/sort query, reporting, associations
 │   └── web            controllers + request/response DTOs
 ├── webhook
-│   ├── domain        Webhook (eventType + url, optionally schema-scoped) + WebhookEventType
+│   ├── domain        Webhook (eventType + url, optionally schema-scoped), WebhookDelivery + their enums
 │   ├── repository
 │   ├── validator     WebhookValidator — schema existence + duplicate-registration checks
 │   ├── assembler     WebhookAssembler — DTO <-> entity mapping
-│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDispatchService (delivery)
-│   ├── listener       WebhookEventListener — bridges instance domain events to dispatch
-│   ├── config        async executor + RestClient beans for delivery
+│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDeliveryQueue (stored deliveries), WebhookDeliveryWorker (sending)
+│   ├── listener       WebhookEventListener — bridges instance domain events to delivery
+│   ├── config        async executor, polling + RestClient beans for delivery
 │   └── web            controller + request/response + payload DTOs
 ├── workflow
 │   ├── domain        WorkflowDefinition, WorkflowCondition, WorkflowAction + their enums
@@ -608,24 +608,32 @@ directly-written properties do (see [Calculated properties](#calculated-properti
 
 ### Delivery model
 
-- **Async, after commit, best-effort.** The instance layer only publishes a Spring
-  `ApplicationEvent` and knows nothing about webhooks; `WebhookEventListener` bridges that
-  (`@TransactionalEventListener(phase = AFTER_COMMIT)`) to `WebhookDispatchService.dispatch(...)`,
-  which runs `@Async` on a dedicated bounded thread pool (2 core / 10 max threads, a 500-deep
-  queue), kept separate from any other async work in the app. The triggering API call returns
-  immediately — it never waits on subscriber delivery.
-- Each subscriber POST uses a dedicated `RestClient` with a 5s connect / 10s read timeout, so one
-  slow or unreachable subscriber URL can never hang a dispatch thread indefinitely, let alone slow
-  down the write that produced the event.
-- **No retry queue.** A failed delivery (timeout, non-2xx, connection refused) is logged at `WARN`
-  and otherwise dropped — there is no dead-letter store or redelivery today. A rolled-back write
-  never fires a webhook at all (`AFTER_COMMIT` only fires on an actual commit).
+- **Stored with the write, sent after commit.** The instance layer only publishes a Spring
+  `ApplicationEvent` and knows nothing about webhooks. `WebhookEventListener` stores one
+  `webhook_delivery` row per subscriber in the write's own transaction (`BEFORE_COMMIT`), so a write
+  and its deliveries are saved together or not at all: a rolled-back write never fires a webhook, and
+  a write fails if its deliveries can't be stored.
+- **Async.** `WebhookDeliveryWorker` sends them right after commit on a dedicated bounded thread pool
+  (2 core / 10 max threads, a 500-deep queue). The API call never waits on a subscriber, and no
+  database connection is held while sending. A poll every `crm.webhook.poll-interval` (default 5s)
+  picks up anything that was missed, e.g. because the app restarted or the queue was full.
+- **At least once.** An attempt claims its delivery for 60 seconds. If the app stops mid-send, the
+  delivery is sent again after that, so a subscriber can receive the same event twice. Every request
+  carries an `X-Webhook-Delivery-Id` header that stays the same when a delivery is sent again: use it
+  to ignore duplicates. Order is not guaranteed; compare `occurredAt`.
+- Each POST uses a dedicated `RestClient` with a 5s connect / 10s read timeout, so one slow or
+  unreachable subscriber can't hang a sending thread indefinitely.
+- **No retries yet.** Only a 2xx response counts as delivered. Anything else (timeout, connection
+  refused, any other status, including a redirect, which is not followed) is logged at `WARN`,
+  recorded as `FAILED` with its status and error, and not sent again.
+- Stored payloads can contain property values and are not cleaned up yet, other than by deleting
+  their webhook.
 - Subscriber lookups are cached per `eventType:schemaInternalName` key, since the dispatcher looks
   one up on every matching instance write. Creating or deleting a webhook clears the whole cache
   rather than evicting a single key, since an all-schema (`schemaInternalName = null`)
   registration feeds into every per-schema cache entry for its event type — acceptable since
   webhook registration changes are rare compared to instance writes.
-- Webhooks have no dependents, so deleting one is never blocked.
+- Deleting a webhook is never blocked, and removes its stored deliveries with it.
 
 ## Workflow engine
 
@@ -863,7 +871,7 @@ curl -X POST http://localhost:8080/api/workflows \
       }'
 
 # 3. Update the Jane Doe instance's phone (id 1, assuming a fresh database) — no address was
-#    ever set, so this single write both POSTs to the webhook URL above (best-effort, async) and
+#    ever set, so this single write both POSTs to the webhook URL above (async) and
 #    runs the workflow's notifySlack action (synchronous; check the application log for it)
 curl -X PUT http://localhost:8080/api/data/customer/instances/1 \
   -H "Content-Type: application/json" \
