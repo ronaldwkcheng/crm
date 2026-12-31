@@ -4,6 +4,7 @@ import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
 import com.ronald.crm.instance.service.InstanceQueryService;
 import com.ronald.crm.instance.service.InstanceReportingService;
+import com.ronald.crm.instance.service.InstanceResponseRefresher;
 import com.ronald.crm.instance.service.InstanceService;
 import com.ronald.crm.instance.web.dto.InstanceBatchUpdateItem;
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
@@ -37,6 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class InstanceController {
 
     private final InstanceService instanceService;
+    private final InstanceResponseRefresher instanceResponseRefresher;
     private final InstanceQueryService instanceQueryService;
     private final InstanceReportingService instanceReportingService;
     private final PlatformTransactionManager transactionManager;
@@ -45,7 +47,8 @@ public class InstanceController {
     @PostMapping
     public ResponseEntity<InstanceResponse> create(@PathVariable String schemaInternalName,
                                                      @Valid @RequestBody InstanceCreateRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(instanceService.create(schemaInternalName, request));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(instanceResponseRefresher.refresh(instanceService.create(schemaInternalName, request)));
     }
 
     @GetMapping
@@ -61,7 +64,7 @@ public class InstanceController {
     @PutMapping("/{id}")
     public InstanceResponse update(@PathVariable String schemaInternalName, @PathVariable Long id,
                                     @Valid @RequestBody InstanceUpdateRequest request) {
-        return instanceService.update(schemaInternalName, id, request);
+        return instanceResponseRefresher.refresh(instanceService.update(schemaInternalName, id, request));
     }
 
     @DeleteMapping("/{id}")
@@ -75,14 +78,14 @@ public class InstanceController {
     public BatchResult<InstanceResponse> batchCreate(@PathVariable String schemaInternalName,
                                                        @RequestBody List<InstanceCreateRequest> requests) {
         return BatchExecutor.runPartialSuccess(requests, transactionManager, validator,
-                request -> instanceService.create(schemaInternalName, request));
+                request -> instanceService.create(schemaInternalName, request), instanceResponseRefresher::refresh);
     }
 
     @PostMapping("/batch/update")
     public BatchResult<InstanceResponse> batchUpdate(@PathVariable String schemaInternalName,
                                                        @RequestBody List<InstanceBatchUpdateItem> items) {
         return BatchExecutor.runPartialSuccess(items, transactionManager, validator,
-                item -> instanceService.update(schemaInternalName, item.id(), item.request()));
+                item -> instanceService.update(schemaInternalName, item.id(), item.request()), instanceResponseRefresher::refresh);
     }
 
     @PostMapping("/batch/delete")

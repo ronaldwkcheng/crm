@@ -767,6 +767,8 @@ the same pattern `instanceHandlers`/webhook dispatch beans in this codebase alre
 - Runs **after commit** of the triggering write, in its own transaction — a rolled-back write
   never fires a workflow, and a workflow's effects (e.g. a chained `UPDATE_PROPERTY`) are
   visible by the time the original API call returns (synchronous, not `@Async`).
+- The create/update response (REST, batch and GraphQL) is re-read after those workflows ran, so
+  its `version` and `properties` include their changes and can be used for the next update.
 - **Workflow chains**: an `UPDATE_PROPERTY`/instance-CRUD action can itself trigger another
   workflow (e.g. workflow A updates a property that workflow B's `PROPERTY_VALUE_CHANGED`
   trigger watches). `crm.workflow.max-chain-depth` (default `5`) hard-stops a chain once it

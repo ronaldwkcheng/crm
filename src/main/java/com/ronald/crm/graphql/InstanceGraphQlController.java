@@ -3,6 +3,7 @@ package com.ronald.crm.graphql;
 import com.ronald.crm.graphql.dto.PageDto;
 import com.ronald.crm.instance.service.InstanceQueryService;
 import com.ronald.crm.instance.service.InstanceReportingService;
+import com.ronald.crm.instance.service.InstanceResponseRefresher;
 import com.ronald.crm.instance.service.InstanceService;
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
 import com.ronald.crm.instance.web.dto.InstanceFilter;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Controller;
 public class InstanceGraphQlController {
 
     private final InstanceService instanceService;
+    private final InstanceResponseRefresher instanceResponseRefresher;
     private final InstanceQueryService instanceQueryService;
     private final InstanceReportingService instanceReportingService;
 
@@ -53,13 +55,15 @@ public class InstanceGraphQlController {
 
     @MutationMapping
     public InstanceResponse createInstance(@Argument String schemaInternalName, @Argument Map<String, Object> properties) {
-        return instanceService.create(schemaInternalName, new InstanceCreateRequest(properties));
+        return instanceResponseRefresher.refresh(
+                instanceService.create(schemaInternalName, new InstanceCreateRequest(properties)));
     }
 
     @MutationMapping
     public InstanceResponse updateInstance(@Argument String schemaInternalName, @Argument Long id,
                                             @Argument Map<String, Object> properties, @Argument Long version) {
-        return instanceService.update(schemaInternalName, id, new InstanceUpdateRequest(properties, version));
+        return instanceResponseRefresher.refresh(
+                instanceService.update(schemaInternalName, id, new InstanceUpdateRequest(properties, version)));
     }
 
     @MutationMapping
