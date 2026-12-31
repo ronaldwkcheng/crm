@@ -2,6 +2,7 @@ package com.ronald.crm.webhook.service;
 
 import com.ronald.crm.webhook.config.WebhookAsyncConfig;
 import com.ronald.crm.webhook.domain.WebhookEventType;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -42,6 +43,16 @@ public class WebhookDispatchService {
 
     @Async(WebhookAsyncConfig.EXECUTOR_BEAN_NAME)
     public void dispatch(WebhookEventType eventType, String schemaInternalName, Object payload) {
+        deliver(eventType, schemaInternalName, payload);
+    }
+
+    /** Like {@link #dispatch}, but takes up only one place in the executor's queue for all the payloads. */
+    @Async(WebhookAsyncConfig.EXECUTOR_BEAN_NAME)
+    public void dispatchAll(WebhookEventType eventType, String schemaInternalName, List<?> payloads) {
+        payloads.forEach(payload -> deliver(eventType, schemaInternalName, payload));
+    }
+
+    private void deliver(WebhookEventType eventType, String schemaInternalName, Object payload) {
         for (WebhookSubscriber subscriber : webhookService.findSubscribers(eventType, schemaInternalName)) {
             String json = objectMapper.writeValueAsString(payload);
             Long deliveryId = deliveryLog.create(subscriber.id(), eventType, json);

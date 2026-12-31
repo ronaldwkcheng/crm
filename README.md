@@ -621,6 +621,9 @@ directly-written properties do (see [Calculated properties](#calculated-properti
 - **Events can be missed.** Pending retries live in memory only, so deliveries in progress when the
   app stops are lost, and so are new ones while 1000 are already in progress. Don't rely on webhooks
   alone where every event matters.
+- **Deleting a schema with `cascade=true`** sends an `INSTANCE_DELETED` for each instance deleted with
+  it. Deliveries beyond the 1000 in progress are recorded as `FAILED` and not sent, so a very large
+  schema can miss some.
 - **Events can arrive twice or out of order**, e.g. when a subscriber handles a request but times out
   before answering. Every attempt of a delivery carries the same `X-Webhook-Delivery-Id` header: use
   it to ignore duplicates, and compare `occurredAt` for order.

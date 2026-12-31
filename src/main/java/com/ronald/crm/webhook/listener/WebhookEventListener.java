@@ -4,6 +4,7 @@ import com.ronald.crm.instance.event.InstanceCreatedEvent;
 import com.ronald.crm.instance.event.InstanceDeletedEvent;
 import com.ronald.crm.instance.event.InstancePropertyValueChangedEvent;
 import com.ronald.crm.instance.event.InstanceUpdatedEvent;
+import com.ronald.crm.instance.event.SchemaInstancesDeletedEvent;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.service.WebhookDispatchService;
 import com.ronald.crm.webhook.web.dto.InstanceEventPayload;
@@ -39,8 +40,13 @@ public class WebhookEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceDeleted(InstanceDeletedEvent event) {
-        dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), new InstanceHistoryPayload(
-                WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), event.instanceId(), event.historicalProperties(), event.occurredAt()));
+        dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), deletedPayload(event));
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onSchemaInstancesDeleted(SchemaInstancesDeletedEvent event) {
+        dispatchService.dispatchAll(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(),
+                event.deletions().stream().map(WebhookEventListener::deletedPayload).toList());
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -48,5 +54,10 @@ public class WebhookEventListener {
         dispatchService.dispatch(WebhookEventType.PROPERTY_VALUE_CHANGED, event.schemaInternalName(), new PropertyValueChangedPayload(
                 WebhookEventType.PROPERTY_VALUE_CHANGED, event.schemaInternalName(), event.instanceId(),
                 event.propertyInternalName(), event.oldValue(), event.newValue(), event.occurredAt()));
+    }
+
+    private static InstanceHistoryPayload deletedPayload(InstanceDeletedEvent event) {
+        return new InstanceHistoryPayload(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), event.instanceId(),
+                event.historicalProperties(), event.occurredAt());
     }
 }
