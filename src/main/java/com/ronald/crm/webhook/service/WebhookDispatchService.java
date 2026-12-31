@@ -43,17 +43,20 @@ public class WebhookDispatchService {
 
     @Async(WebhookAsyncConfig.EXECUTOR_BEAN_NAME)
     public void dispatch(WebhookEventType eventType, String schemaInternalName, Object payload) {
-        deliver(eventType, schemaInternalName, payload);
+        deliver(eventType, webhookService.findSubscribers(eventType, schemaInternalName), payload);
     }
 
-    /** Like {@link #dispatch}, but takes up only one place in the executor's queue for all the payloads. */
+    /**
+     * Delivers many payloads to subscribers that were already looked up, taking up only one place in the
+     * executor's queue.
+     */
     @Async(WebhookAsyncConfig.EXECUTOR_BEAN_NAME)
-    public void dispatchAll(WebhookEventType eventType, String schemaInternalName, List<?> payloads) {
-        payloads.forEach(payload -> deliver(eventType, schemaInternalName, payload));
+    public void dispatchAll(WebhookEventType eventType, List<WebhookSubscriber> subscribers, List<?> payloads) {
+        payloads.forEach(payload -> deliver(eventType, subscribers, payload));
     }
 
-    private void deliver(WebhookEventType eventType, String schemaInternalName, Object payload) {
-        for (WebhookSubscriber subscriber : webhookService.findSubscribers(eventType, schemaInternalName)) {
+    private void deliver(WebhookEventType eventType, List<WebhookSubscriber> subscribers, Object payload) {
+        for (WebhookSubscriber subscriber : subscribers) {
             String json = objectMapper.writeValueAsString(payload);
             Long deliveryId = deliveryLog.create(subscriber.id(), eventType, json);
             try {

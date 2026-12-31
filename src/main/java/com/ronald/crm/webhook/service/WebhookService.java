@@ -79,6 +79,15 @@ public class WebhookService {
         evictSubscribersCache();
     }
 
+    /**
+     * Deletes the webhooks registered for just this schema. Unlike {@link #delete}, it keeps their
+     * delivery log, since retries stop once a delivery's row is gone and the last events may still be on
+     * their way. The daily cleanup removes those rows. The caller evicts the subscribers cache on commit.
+     */
+    public void deleteForSchema(String schemaInternalName) {
+        webhookRepository.deleteForSchema(schemaInternalName);
+    }
+
     private Webhook findOrThrow(Long id) {
         return webhookRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Webhook not found: " + id));

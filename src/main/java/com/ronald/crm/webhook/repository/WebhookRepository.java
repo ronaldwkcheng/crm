@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -25,4 +26,8 @@ public interface WebhookRepository extends JpaRepository<Webhook, Long> {
     @Query("select w from Webhook w where w.eventType = :eventType "
             + "and (w.schemaInternalName = :schemaInternalName or w.schemaInternalName is null)")
     List<Webhook> findSubscribed(@Param("eventType") WebhookEventType eventType, @Param("schemaInternalName") String schemaInternalName);
+
+    @Modifying
+    @Query("delete from Webhook w where w.schemaInternalName = :schemaInternalName")
+    void deleteForSchema(@Param("schemaInternalName") String schemaInternalName);
 }
