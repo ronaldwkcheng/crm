@@ -130,7 +130,7 @@ com.ronald.crm
 │   ├── repository
 │   ├── validator     WebhookValidator — schema existence + duplicate-registration checks
 │   ├── assembler     WebhookAssembler — DTO <-> entity mapping
-│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDispatchService (fan-out to subscribers), WebhookSender (POST + retries), WebhookDeliveryLog
+│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDispatchService (fan-out to subscribers), WebhookSender (POST + retries), WebhookDeliveryLog + its daily cleanup
 │   ├── listener       WebhookEventListener — bridges instance domain events to delivery
 │   ├── config        async executors + RestClient beans for delivery
 │   └── web            controller + request/response + payload DTOs
@@ -632,8 +632,10 @@ directly-written properties do (see [Calculated properties](#calculated-properti
 - **Every delivery is recorded** in the `webhook_delivery` table: payload, number of attempts, latest
   HTTP status and error, and `status`: `SUCCEEDED`, `FAILED` (given up), or `PENDING`. One that stays
   `PENDING` for longer than the retry schedule was lost when the app stopped. The table is only a
-  record; nothing is sent from it. Payloads can contain property values, and rows are not cleaned up
-  yet, other than by deleting their webhook.
+  record; nothing is sent from it.
+- **The log is cleaned up daily** (03:00 server time), since payloads can contain property values:
+  `SUCCEEDED` rows are deleted after 7 days, all others after 30. `crm.webhook.log.*` sets the time
+  and both periods. Deleting a webhook deletes its rows right away.
 - Each POST uses a dedicated `RestClient` with a 5s connect / 10s read timeout, so one slow or
   unreachable subscriber can't hang a request indefinitely.
 - Subscriber lookups are cached per `eventType:schemaInternalName` key, since the dispatcher looks
@@ -641,7 +643,7 @@ directly-written properties do (see [Calculated properties](#calculated-properti
   rather than evicting a single key, since an all-schema (`schemaInternalName = null`)
   registration feeds into every per-schema cache entry for its event type — acceptable since
   webhook registration changes are rare compared to instance writes.
-- Deleting a webhook is never blocked, and removes its stored deliveries with it.
+- Deleting a webhook is never blocked.
 
 ## Workflow engine
 

@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 013-01-webhook-delivery-cleanup-index
+      author: ronald
+      changes:
+        # Backs WebhookDeliveryLogCleanup's daily delete of old rows by status and age.
+        - createIndex:
+            indexName: ix_webhook_delivery_status_created
+            tableName: webhook_delivery
+            columns:
+              - column: { name: status }
+              - column: { name: created_date }
