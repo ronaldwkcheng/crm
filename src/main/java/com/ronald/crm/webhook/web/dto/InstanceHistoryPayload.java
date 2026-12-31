@@ -5,10 +5,11 @@ import java.time.Instant;
 import java.util.Map;
 
 /**
- * Body POSTed to subscribers of INSTANCE_DELETED. Unlike the other instance events it carries the
- * instance's last property values, since a subscriber can no longer fetch them.
+ * Body POSTed to subscribers of INSTANCE_UPDATED and INSTANCE_DELETED. {@code historicalProperties}
+ * holds all the instance's property values from just before the update or delete, which a subscriber
+ * can't fetch anymore.
  */
-public record InstanceDeletedPayload(
+public record InstanceHistoryPayload(
         WebhookEventType eventType,
         String schemaInternalName,
         Long instanceId,

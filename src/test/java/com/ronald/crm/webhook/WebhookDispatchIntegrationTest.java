@@ -99,6 +99,9 @@ class WebhookDispatchIntegrationTest {
             assertThat(body).contains("\"propertyInternalName\":\"lastName\"");
             assertThat(body).contains("\"oldValue\":\"Hopper\"");
             assertThat(body).contains("\"newValue\":\"Murray Hopper\"");
+            assertThat(objectMapper.readTree(body).has("historicalProperties")).isFalse();
+            assertThat(objectMapper.readTree(instanceUpdated.firstBody()).get("historicalProperties"))
+                    .isEqualTo(objectMapper.readTree("{\"firstName\":\"Grace\",\"lastName\":\"Hopper\"}"));
         }
     }
 
@@ -143,33 +146,39 @@ class WebhookDispatchIntegrationTest {
     }
 
     @Test
-    void theDeletedInstancesValuesMatchItsLastResponseIncludingCalculatedOnes() throws Exception {
-        String schema = "webhook_delete_values_test";
+    void historicalPropertiesMatchTheResponseFromBeforeTheWriteIncludingCalculatedOnes() throws Exception {
+        String schema = "webhook_history_test";
         mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new SchemaDefinitionCreateRequest(schema, schema, null, null))))
                 .andExpect(status().isCreated());
-        try (RecordingServer server = new RecordingServer(1)) {
+        try (RecordingServer updated = new RecordingServer(1);
+             RecordingServer deleted = new RecordingServer(1)) {
             createProperty(schema, new SchemaPropertyCreateRequest(
                     "Amount", "amount", null, null, PropertyType.NUMBER, null, null, null, null, null, null, null));
             createProperty(schema, new SchemaPropertyCreateRequest(
                     "Doubled", "doubled", null, null, PropertyType.CALCULATED, null, null, null, null,
                     PropertyType.NUMBER, "prop('amount') + prop('amount')",
                     List.of(new SchemaPropertyFormulaDependencyRequest(FormulaDependencyType.PROPERTY, "amount", null, null))));
-            registerWebhook(WebhookEventType.INSTANCE_DELETED, server.url(), schema);
+            registerWebhook(WebhookEventType.INSTANCE_UPDATED, updated.url(), schema);
+            registerWebhook(WebhookEventType.INSTANCE_DELETED, deleted.url(), schema);
             JsonNode created = objectMapper.readTree(mockMvc.perform(post("/api/data/" + schema + "/instances")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(new InstanceCreateRequest(Map.of("amount", "12.5")))))
                     .andExpect(status().isCreated())
                     .andReturn().getResponse().getContentAsString());
             String url = "/api/data/" + schema + "/instances/" + created.get("id").asLong();
-            JsonNode lastResponse = objectMapper.readTree(mockMvc.perform(get(url)).andReturn().getResponse().getContentAsString());
+            JsonNode beforeUpdate = getProperties(url);
 
+            mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new InstanceUpdateRequest(Map.of("amount", "20"), 0L))))
+                    .andExpect(status().isOk());
+            JsonNode beforeDelete = getProperties(url);
             mockMvc.perform(delete(url)).andExpect(status().isNoContent());
 
-            assertThat(server.awaitRequests(1)).isTrue();
-            JsonNode properties = objectMapper.readTree(server.firstBody()).get("historicalProperties");
-            assertThat(properties).isEqualTo(lastResponse.get("properties"));
-            assertThat(properties.get("doubled").asDouble()).isEqualTo(25.0);
+            assertThat(beforeUpdate.get("doubled").asDouble()).isEqualTo(25.0);
+            assertThat(beforeDelete.get("doubled").asDouble()).isEqualTo(40.0);
+            assertThat(historicalProperties(updated)).isEqualTo(beforeUpdate);
+            assertThat(historicalProperties(deleted)).isEqualTo(beforeDelete);
         } finally {
             mockMvc.perform(delete("/api/metadata/schemas/" + schema + "?cascade=true"));
         }
@@ -223,6 +232,16 @@ class WebhookDispatchIntegrationTest {
         long id = objectMapper.readTree(response).get("id").asLong();
         instanceIdsToDelete.push(id);
         return id;
+    }
+
+    private JsonNode getProperties(String instanceUrl) throws Exception {
+        return objectMapper.readTree(mockMvc.perform(get(instanceUrl)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).get("properties");
+    }
+
+    private JsonNode historicalProperties(RecordingServer server) throws Exception {
+        assertThat(server.awaitRequests(1)).isTrue();
+        return objectMapper.readTree(server.firstBody()).get("historicalProperties");
     }
 
     private void createProperty(String schema, SchemaPropertyCreateRequest request) throws Exception {

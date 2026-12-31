@@ -124,9 +124,11 @@ public class InstanceService {
                 .filter(property -> property.getPropertyType() == PropertyType.CALCULATED)
                 .toList();
 
-        // Snapshot the touched properties' prior values before they're overwritten, so the
-        // PROPERTY_VALUE_CHANGED webhook event can report an accurate oldValue -> newValue diff.
-        Map<String, String> oldEncodedByProperty = instancePropertyValueRepository.findByInstance(instance).stream()
+        // Snapshot the prior values before they're overwritten: all of them for INSTANCE_UPDATED's
+        // historicalProperties, and the touched ones for PROPERTY_VALUE_CHANGED's oldValue -> newValue diff.
+        List<InstancePropertyValue> oldValues = instancePropertyValueRepository.findByInstance(instance);
+        Map<String, Object> historicalProperties = instancePropertyValueMapper.toPropertyMap(oldValues);
+        Map<String, String> oldEncodedByProperty = oldValues.stream()
                 .filter(v -> request.properties().containsKey(v.getProperty().getInternalName()))
                 .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
 
@@ -159,7 +161,7 @@ public class InstanceService {
         Map<String, String> newEncodedByProperty = newValues.stream()
                 .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
         publishPropertyValueChangedEvents(schema, instance.getId(), byInternalName, oldEncodedByProperty, newEncodedByProperty, now);
-        eventPublisher.publishEvent(new InstanceUpdatedEvent(schema.getInternalName(), instance.getId(), now));
+        eventPublisher.publishEvent(new InstanceUpdatedEvent(schema.getInternalName(), instance.getId(), now, historicalProperties));
 
         List<InstancePropertyValue> allValues = instancePropertyValueRepository.findByInstance(instance);
         return toResponse(schema, instance, allValues);
