@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 012-01-webhook-delivery-as-log
+      author: ronald
+      changes:
+        # The table is a record of what happened, no longer a queue that is polled for due rows.
+        - dropIndex:
+            tableName: webhook_delivery
+            indexName: ix_webhook_delivery_status_next_attempt
+        - dropColumn:
+            tableName: webhook_delivery
+            columnName: next_attempt_at

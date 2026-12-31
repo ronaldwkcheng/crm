@@ -130,9 +130,9 @@ com.ronald.crm
 │   ├── repository
 │   ├── validator     WebhookValidator — schema existence + duplicate-registration checks
 │   ├── assembler     WebhookAssembler — DTO <-> entity mapping
-│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDeliveryQueue (stored deliveries), WebhookDeliveryWorker (sending)
+│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDispatchService (fan-out to subscribers), WebhookSender (POST + retries), WebhookDeliveryLog
 │   ├── listener       WebhookEventListener — bridges instance domain events to delivery
-│   ├── config        async executor, polling + RestClient beans for delivery
+│   ├── config        async executors + RestClient beans for delivery
 │   └── web            controller + request/response + payload DTOs
 ├── workflow
 │   ├── domain        WorkflowDefinition, WorkflowCondition, WorkflowAction + their enums
@@ -608,26 +608,34 @@ directly-written properties do (see [Calculated properties](#calculated-properti
 
 ### Delivery model
 
-- **Stored with the write, sent after commit.** The instance layer only publishes a Spring
-  `ApplicationEvent` and knows nothing about webhooks. `WebhookEventListener` stores one
-  `webhook_delivery` row per subscriber in the write's own transaction (`BEFORE_COMMIT`), so a write
-  and its deliveries are saved together or not at all: a rolled-back write never fires a webhook, and
-  a write fails if its deliveries can't be stored.
-- **Async.** `WebhookDeliveryWorker` sends them right after commit on a dedicated bounded thread pool
-  (2 core / 10 max threads, a 500-deep queue). The API call never waits on a subscriber, and no
-  database connection is held while sending. A poll every `crm.webhook.poll-interval` (default 5s)
-  picks up anything that was missed, e.g. because the app restarted or the queue was full.
-- **At least once.** An attempt claims its delivery for 60 seconds. If the app stops mid-send, the
-  delivery is sent again after that, so a subscriber can receive the same event twice. Every request
-  carries an `X-Webhook-Delivery-Id` header that stays the same when a delivery is sent again: use it
-  to ignore duplicates. Order is not guaranteed; compare `occurredAt`.
+- **Async, after commit, best-effort.** The instance layer only publishes a Spring
+  `ApplicationEvent` and knows nothing about webhooks; `WebhookEventListener` bridges that
+  (`@TransactionalEventListener(phase = AFTER_COMMIT)`) to `WebhookDispatchService.dispatch(...)`,
+  which runs `@Async` on a small bounded thread pool. Each delivery is then sent on its own virtual
+  thread, at most 20 requests at a time. The API call never waits on a subscriber, and a rolled-back
+  write never fires a webhook.
+- **Retries** use Spring's `@Retryable` (`WebhookSender`). Only a 2xx response counts as delivered:
+
+  | Result | Action |
+  |---|---|
+  | No response (timeout, connection refused), 408, 429, 5xx | sent again after 30s, 2m and 6m, then given up |
+  | Any other status, including a redirect (not followed), or an unusable URL | given up immediately |
+
+  `crm.webhook.retry.*` sets the schedule. Waits vary a little at random so retries don't all arrive
+  together.
+- **Events can be missed.** Pending retries live in memory only, so deliveries in progress when the
+  app stops are lost, and so are new ones while 1000 are already in progress. Don't rely on webhooks
+  alone where every event matters.
+- **Events can arrive twice or out of order**, e.g. when a subscriber handles a request but times out
+  before answering. Every attempt of a delivery carries the same `X-Webhook-Delivery-Id` header: use
+  it to ignore duplicates, and compare `occurredAt` for order.
+- **Every delivery is recorded** in the `webhook_delivery` table: payload, number of attempts, latest
+  HTTP status and error, and `status`: `SUCCEEDED`, `FAILED` (given up), or `PENDING`. One that stays
+  `PENDING` for longer than the retry schedule was lost when the app stopped. The table is only a
+  record; nothing is sent from it. Payloads can contain property values, and rows are not cleaned up
+  yet, other than by deleting their webhook.
 - Each POST uses a dedicated `RestClient` with a 5s connect / 10s read timeout, so one slow or
-  unreachable subscriber can't hang a sending thread indefinitely.
-- **No retries yet.** Only a 2xx response counts as delivered. Anything else (timeout, connection
-  refused, any other status, including a redirect, which is not followed) is logged at `WARN`,
-  recorded as `FAILED` with its status and error, and not sent again.
-- Stored payloads can contain property values and are not cleaned up yet, other than by deleting
-  their webhook.
+  unreachable subscriber can't hang a request indefinitely.
 - Subscriber lookups are cached per `eventType:schemaInternalName` key, since the dispatcher looks
   one up on every matching instance write. Creating or deleting a webhook clears the whole cache
   rather than evicting a single key, since an all-schema (`schemaInternalName = null`)

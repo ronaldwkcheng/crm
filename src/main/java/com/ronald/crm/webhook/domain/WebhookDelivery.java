@@ -7,13 +7,12 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
-import java.time.Instant;
 import lombok.Getter;
 import lombok.Setter;
 
 /**
- * One event to be POSTed to one {@link Webhook}, stored in the same transaction as the instance write
- * that caused it, so it exists if and only if that write was committed and survives a restart.
+ * The record of one event being POSTed to one {@link Webhook}, including all its attempts. Never read in
+ * order to send anything.
  */
 @Getter
 @Setter
@@ -29,7 +28,7 @@ public class WebhookDelivery extends BaseAuditableEntity {
     @Column(name = "event_type", nullable = false, updatable = false)
     private WebhookEventType eventType;
 
-    /** The exact JSON body to send, fixed when the event happened. */
+    /** The exact JSON body sent, the same for every attempt. */
     @Lob
     @Column(nullable = false, updatable = false)
     private String payload;
@@ -38,15 +37,11 @@ public class WebhookDelivery extends BaseAuditableEntity {
     @Column(nullable = false)
     private WebhookDeliveryStatus status = WebhookDeliveryStatus.PENDING;
 
-    /** Counts started attempts, including one whose outcome was never recorded because the app stopped. */
+    /** Counts started attempts. */
     @Column(name = "attempt_count", nullable = false)
     private int attemptCount;
 
-    /** When a {@code PENDING} delivery may next be claimed; a claim moves it ahead to act as a lease. */
-    @Column(name = "next_attempt_at", nullable = false)
-    private Instant nextAttemptAt;
-
-    /** Null when no response was received at all. */
+    /** Of the latest finished attempt; null when it got no response at all. */
     @Column(name = "last_http_status")
     private Integer lastHttpStatus;
 
