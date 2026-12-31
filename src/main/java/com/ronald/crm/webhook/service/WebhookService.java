@@ -82,10 +82,11 @@ public class WebhookService {
     /**
      * Deletes the webhooks registered for just this schema. Unlike {@link #delete}, it keeps their
      * delivery log, since retries stop once a delivery's row is gone and the last events may still be on
-     * their way. The daily cleanup removes those rows. The caller evicts the subscribers cache on commit.
+     * their way. The daily cleanup removes those rows.
      */
     public void deleteForSchema(String schemaInternalName) {
         webhookRepository.deleteForSchema(schemaInternalName);
+        evictSubscribersCache();
     }
 
     private Webhook findOrThrow(Long id) {

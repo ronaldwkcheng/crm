@@ -526,6 +526,10 @@ never cached — it's high volume and its read patterns (filters, reports) are t
 a simple key-based cache to help. Where one resource's cached response embeds another's data
 (e.g. a schema's response embeds its properties), the owning write path evicts both caches.
 
+A cache change made inside a transaction is applied immediately, and the affected entries are evicted
+again when the transaction completes (`TransactionSafeCacheManager`). Otherwise another request could
+cache the old data again just before the commit, or a rolled-back change could stay in the cache.
+
 The same pattern extends to [webhook](#webhooks) subscriber lookups
 (`WebhookService.findSubscribers`, cache name `webhookSubscribers`, keyed by
 `eventType:schemaInternalName`), read on every matching instance write just like metadata;
