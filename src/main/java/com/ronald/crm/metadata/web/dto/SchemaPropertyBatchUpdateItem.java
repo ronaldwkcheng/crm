@@ -2,8 +2,9 @@ package com.ronald.crm.metadata.web.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
 public record SchemaPropertyBatchUpdateItem(
         @NotBlank String internalName,
-        @Valid SchemaPropertyUpdateRequest request) {
+        @NotNull @Valid SchemaPropertyUpdateRequest request) {
 }

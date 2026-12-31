@@ -5,5 +5,5 @@ import jakarta.validation.constraints.NotNull;
 
 public record InstanceBatchUpdateItem(
         @NotNull Long id,
-        @Valid InstanceUpdateRequest request) {
+        @NotNull @Valid InstanceUpdateRequest request) {
 }

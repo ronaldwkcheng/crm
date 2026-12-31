@@ -12,6 +12,9 @@ public class SchemaAssociationAssembler {
 
     public SchemaAssociation toEntity(SchemaAssociationCreateRequest request, SchemaDefinition source,
                                        SchemaDefinition target, String resolvedInverseLabel) {
+        if (request == null) {
+            return null;
+        }
         SchemaAssociation association = new SchemaAssociation();
         association.setDisplayName(request.displayName());
         association.setInternalName(request.internalName());
@@ -27,6 +30,9 @@ public class SchemaAssociationAssembler {
     }
 
     public void updateEntity(SchemaAssociation association, SchemaAssociationUpdateRequest request, String resolvedInverseLabel) {
+        if (association == null || request == null) {
+            return;
+        }
         association.setDisplayName(request.displayName());
         association.setSummary(request.summary());
         association.setDescription(request.description());
@@ -35,6 +41,11 @@ public class SchemaAssociationAssembler {
     }
 
     public SchemaAssociationResponse toResponse(SchemaAssociation association) {
+        if (association == null) {
+            return null;
+        }
+        SchemaDefinition source = association.getSourceSchema();
+        SchemaDefinition target = association.getTargetSchema();
         return new SchemaAssociationResponse(
                 association.getId(),
                 association.getDisplayName(),
@@ -44,8 +55,8 @@ public class SchemaAssociationAssembler {
                 association.getCreatedDate(),
                 association.getLastUpdatedDate(),
                 association.getVersion(),
-                association.getSourceSchema().getInternalName(),
-                association.getTargetSchema().getInternalName(),
+                source != null ? source.getInternalName() : null,
+                target != null ? target.getInternalName() : null,
                 association.getCardinality(),
                 association.isBidirectional(),
                 association.getForwardLabel(),

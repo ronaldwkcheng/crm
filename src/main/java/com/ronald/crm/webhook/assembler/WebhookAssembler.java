@@ -9,6 +9,9 @@ import org.springframework.stereotype.Component;
 public class WebhookAssembler {
 
     public Webhook toEntity(WebhookCreateRequest request) {
+        if (request == null) {
+            return null;
+        }
         Webhook webhook = new Webhook();
         webhook.setEventType(request.eventType());
         webhook.setUrl(request.url());
@@ -17,6 +20,9 @@ public class WebhookAssembler {
     }
 
     public WebhookResponse toResponse(Webhook webhook) {
+        if (webhook == null) {
+            return null;
+        }
         return new WebhookResponse(
                 webhook.getId(),
                 webhook.getEventType(),

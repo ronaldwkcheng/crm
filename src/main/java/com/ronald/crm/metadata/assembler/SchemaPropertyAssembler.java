@@ -10,6 +10,10 @@ import com.ronald.crm.metadata.web.dto.SchemaPropertyCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyFormulaDependencyResponse;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyResponse;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyUpdateRequest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -17,6 +21,9 @@ public class SchemaPropertyAssembler {
 
     public SchemaProperty toEntity(SchemaDefinition schema, SchemaPropertyCreateRequest request, EnumTypeDefinition enumType,
                                     PropertyVisibility resolvedVisibility, boolean resolvedRequired, ResolvedFormula formula) {
+        if (request == null) {
+            return null;
+        }
         SchemaProperty property = new SchemaProperty();
         property.setSchemaDefinition(schema);
         property.setDisplayName(request.displayName());
@@ -28,24 +35,31 @@ public class SchemaPropertyAssembler {
         property.setEnumTypeDefinition(enumType);
         property.setCurrencyCode(request.currencyCode());
         property.setRequired(resolvedRequired);
-        property.setResultType(formula.resultType());
-        property.setFormulaExpression(formula.formulaExpression());
-        for (SchemaPropertyFormulaDependency dependency : formula.dependencies()) {
-            dependency.setProperty(property);
+        if (formula != null) {
+            property.setResultType(formula.resultType());
+            property.setFormulaExpression(formula.formulaExpression());
+            property.setFormulaDependencies(withoutNulls(formula.dependencies()));
+            property.getFormulaDependencies().forEach(dependency -> dependency.setProperty(property));
         }
-        property.setFormulaDependencies(formula.dependencies());
         return property;
     }
 
     public void updateEntity(SchemaProperty property, SchemaPropertyUpdateRequest request) {
+        if (property == null || request == null) {
+            return;
+        }
         property.setDisplayName(request.displayName());
         property.setSummary(request.summary());
         property.setDescription(request.description());
         property.setVisibility(request.visibility());
-        property.setRequired(request.required());
+        // @NotNull on the request, but a null would fail to unbox: keep the current value instead.
+        property.setRequired(request.required() != null ? request.required() : property.isRequired());
     }
 
     public SchemaPropertyResponse toResponse(SchemaProperty property) {
+        if (property == null) {
+            return null;
+        }
         EnumTypeDefinition enumType = property.getEnumTypeDefinition();
         return new SchemaPropertyResponse(
                 property.getId(),
@@ -63,7 +77,12 @@ public class SchemaPropertyAssembler {
                 property.isRequired(),
                 property.getResultType(),
                 property.getFormulaExpression(),
-                property.getFormulaDependencies().stream().map(this::toDependencyResponse).toList());
+                withoutNulls(property.getFormulaDependencies()).stream().map(this::toDependencyResponse).toList());
+    }
+
+    private static List<SchemaPropertyFormulaDependency> withoutNulls(List<SchemaPropertyFormulaDependency> dependencies) {
+        return dependencies == null ? new ArrayList<>()
+                : dependencies.stream().filter(Objects::nonNull).collect(Collectors.toCollection(ArrayList::new));
     }
 
     private SchemaPropertyFormulaDependencyResponse toDependencyResponse(SchemaPropertyFormulaDependency dependency) {
