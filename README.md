@@ -15,7 +15,7 @@ Account/Contact out of the box.
 ## Tech stack
 
 - Java 25, Spring Boot 4.1.2 (Web MVC, Data JPA, Validation, Cache, GraphQL)
-- H2 (in-memory), Liquibase for schema migrations and seed data
+- H2 (file-based), Liquibase for schema migrations and seed data
 - Caffeine (via Spring Cache) for the metadata layer
 - springdoc-openapi for Swagger UI; GraphiQL for the GraphQL API
 - JUnit 5, AssertJ, MockMvc
@@ -31,7 +31,11 @@ Account/Contact out of the box.
 - OpenAPI spec: `http://localhost:8080/v3/api-docs`
 - GraphQL endpoint: `http://localhost:8080/graphql`
 - GraphiQL (interactive GraphQL IDE): `http://localhost:8080/graphiql`
-- H2 console: `http://localhost:8080/h2-console` (JDBC URL `jdbc:h2:mem:crmdb`, user `sa`, no password)
+- H2 console: `http://localhost:8080/h2-console` (JDBC URL `jdbc:h2:file:./data/crmdb`, user `sa`, no password)
+
+Data is stored in `./data` and survives restarts. The tests use the same database, so stop the app
+before running them. To start over, stop the app and delete the `data/crmdb*` files: the next start
+creates a new database with just the Customer schema.
 
 ```bash
 ./gradlew test       # run the test suite
