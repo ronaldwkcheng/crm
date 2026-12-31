@@ -306,9 +306,10 @@ public class InstanceService {
             throw new ConflictException(
                     "Cannot delete instance " + id + " while associations link to it (pass cascade=true to remove them first)");
         }
+        Map<String, Object> lastProperties = instancePropertyValueMapper.toPropertyMap(instancePropertyValueRepository.findByInstance(instance));
         instancePropertyValueRepository.deleteByInstance(instance);
         schemaInstanceRepository.delete(instance);
-        eventPublisher.publishEvent(new InstanceDeletedEvent(schema.getInternalName(), id, Instant.now()));
+        eventPublisher.publishEvent(new InstanceDeletedEvent(schema.getInternalName(), id, Instant.now(), lastProperties));
     }
 
     private SchemaInstance findOrThrow(SchemaDefinition schema, Long id) {

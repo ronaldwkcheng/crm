@@ -6,6 +6,7 @@ import com.ronald.crm.instance.event.InstancePropertyValueChangedEvent;
 import com.ronald.crm.instance.event.InstanceUpdatedEvent;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.service.WebhookDispatchService;
+import com.ronald.crm.webhook.web.dto.InstanceDeletedPayload;
 import com.ronald.crm.webhook.web.dto.InstanceEventPayload;
 import com.ronald.crm.webhook.web.dto.PropertyValueChangedPayload;
 import lombok.RequiredArgsConstructor;
@@ -38,8 +39,8 @@ public class WebhookEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceDeleted(InstanceDeletedEvent event) {
-        dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), new InstanceEventPayload(
-                WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), event.instanceId(), event.occurredAt()));
+        dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), new InstanceDeletedPayload(
+                WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), event.instanceId(), event.properties(), event.occurredAt()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
