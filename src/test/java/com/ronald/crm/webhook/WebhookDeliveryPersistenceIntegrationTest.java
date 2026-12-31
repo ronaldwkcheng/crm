@@ -75,7 +75,7 @@ class WebhookDeliveryPersistenceIntegrationTest {
                 exchange.getResponseHeaders().add("Location", "/elsewhere");
             }
             if (responseStatus == 429) {
-                exchange.getResponseHeaders().add("Retry-After", "3601");
+                exchange.getResponseHeaders().add("Retry-After", "301");
             }
             exchange.sendResponseHeaders(responseStatus, -1);
             exchange.close();
@@ -169,13 +169,16 @@ class WebhookDeliveryPersistenceIntegrationTest {
     void aDeliveryIsGivenUpAfterItsLastRetryFails() {
         responseStatus = 500;
         long webhookId = register(WebhookEventType.INSTANCE_DELETED, hookUrl());
-        // The default schedule has 5 retries, so attempt 6 is the last one.
-        sendNow(store(webhookId, Instant.now(), 4));
-        sendNow(awaitFailedAttempt(webhookId, 5));
+        // The configured schedule has 3 retries, so attempt 4 is the last one.
+        sendNow(store(webhookId, Instant.now(), 0));
+        sendNow(awaitFailedAttempt(webhookId, 1));
+        sendNow(awaitFailedAttempt(webhookId, 2));
+        sendNow(awaitFailedAttempt(webhookId, 3));
 
         WebhookDelivery delivery = awaitFinished(webhookId);
         assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.FAILED);
-        assertThat(delivery.getAttemptCount()).isEqualTo(6);
+        assertThat(delivery.getAttemptCount()).isEqualTo(4);
+        assertThat(received).hasSize(4);
     }
 
     @Test
@@ -185,7 +188,7 @@ class WebhookDeliveryPersistenceIntegrationTest {
         Instant before = Instant.now();
         createCustomer();
 
-        assertThat(awaitFailedAttempt(webhookId, 1).getNextAttemptAt()).isAfterOrEqualTo(before.plusSeconds(3600));
+        assertThat(awaitFailedAttempt(webhookId, 1).getNextAttemptAt()).isAfterOrEqualTo(before.plusSeconds(300));
     }
 
     @Test

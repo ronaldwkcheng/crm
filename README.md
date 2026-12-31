@@ -630,7 +630,7 @@ directly-written properties do (see [Calculated properties](#calculated-properti
   | No response (timeout, connection refused), 408, 429, 5xx | sent again after the next delay in `crm.webhook.retry-delays` |
   | Any other status, including a redirect (not followed), or an unusable URL | `FAILED` immediately |
 
-  The default delays are `30s,2m,10m,1h,6h`: 6 attempts over about 7 hours, then `FAILED`. Up to 20%
+  The default delays are `30s,2m,6m`: 4 attempts over about 10 minutes, then `FAILED`. Up to 20%
   is added at random so retries don't all arrive together. A `Retry-After` header on a 429 or 503
   postpones the retry further, up to the longest configured delay. Every failed attempt is logged at
   `WARN`, and the latest status and error are stored with the delivery.

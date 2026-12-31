@@ -25,7 +25,7 @@ public class WebhookRetryPolicy {
     private final List<Duration> delays;
 
     /** @param delays wait before each retry; their number is the number of retries after the first attempt */
-    public WebhookRetryPolicy(@Value("${crm.webhook.retry-delays:30s,2m,10m,1h,6h}") List<Duration> delays) {
+    public WebhookRetryPolicy(@Value("${crm.webhook.retry-delays:30s,2m,6m}") List<Duration> delays) {
         this.delays = List.copyOf(delays);
     }
 
