@@ -11,6 +11,9 @@ import org.springframework.stereotype.Component;
 public class EnumValueAssembler {
 
     public EnumValueDefinition toEntity(EnumTypeDefinition enumType, EnumValueCreateRequest request) {
+        if (request == null) {
+            return null;
+        }
         EnumValueDefinition value = new EnumValueDefinition();
         value.setEnumTypeDefinition(enumType);
         value.setItemLabel(request.itemLabel());
@@ -20,11 +23,17 @@ public class EnumValueAssembler {
     }
 
     public void updateEntity(EnumValueDefinition value, EnumValueUpdateRequest request) {
+        if (value == null || request == null) {
+            return;
+        }
         value.setItemLabel(request.itemLabel());
         value.setDisplayOrder(request.displayOrder() != null ? request.displayOrder() : value.getDisplayOrder());
     }
 
     public EnumValueResponse toResponse(EnumValueDefinition value) {
+        if (value == null) {
+            return null;
+        }
         return new EnumValueResponse(
                 value.getId(),
                 value.getItemLabel(),
