@@ -134,15 +134,6 @@ com.ronald.crm
 │   ├── listener       WebhookEventListener — bridges instance domain events to delivery
 │   ├── config        async executors + RestClient beans for delivery
 │   └── web            controller + request/response + payload DTOs
-├── workflow
-│   ├── domain        WorkflowDefinition, WorkflowCondition, WorkflowAction + their enums
-│   ├── repository
-│   ├── validator     WorkflowValidator — validates + canonicalizes a workflow against live schema metadata
-│   ├── assembler     WorkflowAssembler — DTO <-> entity mapping
-│   ├── service       WorkflowDefinitionService (CRUD), WorkflowActionParamsCodec
-│   ├── listener      WorkflowEventListener (runs the chain loop), WorkflowMatcher (trigger + conditions) and WorkflowActionExecutor (runs actions)
-│   ├── handler       WorkflowActionHandler SPI + sample CUSTOM handler beans (e.g. notifySlack)
-│   └── web           controller + request/response DTOs
 └── graphql           GraphQL controllers (@QueryMapping/@MutationMapping) over the same
                       metadata/instance services, custom Long/DateTime/JSON scalars, and the
                       GraphQL exception mapping — see "GraphQL API" below
@@ -177,12 +168,12 @@ Errors (single-item endpoints) return:
 | Status | Meaning |
 |---|---|
 | 400 | Validation failure (bad request body, unknown/read-only property, bad enum value, type mismatch, or a malformed request argument) |
-| 404 | Resource not found — a schema, property, enum type, association, instance, [webhook](#webhooks) or [workflow](#workflow-engine) alike |
+| 404 | Resource not found — a schema, property, enum type, association, instance or [webhook](#webhooks) alike |
 | 409 | Duplicate `internalName` or registration, delete blocked by dependent data, or a stale `version` (optimistic lock conflict) |
 | 500 | A `CALCULATED` property's formula/dependencies are internally inconsistent in a way every save-time check already passed, and only surfaces when the formula is actually evaluated (see [Calculated properties](#calculated-properties)) — the one case here that isn't the caller's fault |
 
 All four are the same `ApiError` shape shown above, regardless of which feature produced them —
-metadata, instances, webhooks and workflows all funnel through one `GlobalExceptionHandler`.
+metadata, instances and webhooks all funnel through one `GlobalExceptionHandler`.
 
 ### Metadata — Schemas
 
@@ -347,9 +338,8 @@ isn't linked also succeeds as a no-op (not a 404) — unlike most other delete-s
 this API, which 404 on a missing resource.
 
 Linking or unlinking an association **never publishes any domain event** — unlike a direct
-instance create/update/delete, which always does (see [Webhooks](#webhooks) and
-[Workflow engine](#workflow-engine)). There is no `ASSOCIATION_LINKED`/`UNLINKED` webhook or
-workflow trigger type today, and it's also why a `CALCULATED` property whose formula reads an
+instance create/update/delete, which always does (see
+[Webhooks](#webhooks)). There is no `ASSOCIATION_LINKED`/`UNLINKED` webhook event type today, and it's also why a `CALCULATED` property whose formula reads an
 association's far side doesn't recompute the moment the link changes — see the compute-timing
 note in [Calculated properties](#calculated-properties).
 
@@ -388,12 +378,11 @@ A [`CALCULATED` property](#calculated-properties)'s `resultType`/`formulaExpress
 create/update input types REST uses — full parity there, same validation, same
 `FormulaEvaluationService` underneath.
 
-[Webhooks](#webhooks) and the [workflow engine](#workflow-engine) are **REST-only**: neither
-appears anywhere in `schema.graphqls`, so `/api/webhooks` and `/api/workflows` have no GraphQL
-equivalent — a webhook or workflow is always registered through REST. Once registered, though,
-each still fires on instance data created, updated or deleted through a GraphQL mutation exactly
-as it would through REST, since both sit downstream of the same instance-layer domain events,
-published once per write regardless of which transport made it.
+[Webhooks](#webhooks) are **REST-only**: they don't appear in `schema.graphqls`, so
+`/api/webhooks` has no GraphQL equivalent. Once registered, though, a webhook still fires on
+instance data created, updated or deleted through a GraphQL mutation exactly as it would through
+REST, since it sits downstream of the same instance-layer domain events, published once per write
+regardless of which transport made it.
 
 Example — create a Customer instance, then query it back:
 
@@ -505,12 +494,7 @@ the next time something it depends on changes.
 A `CALCULATED` property's value, however it changes, never publishes
 `InstancePropertyValueChangedEvent` — whether recomputed synchronously on its own instance's
 write or asynchronously by `CalculatedPropertyRecomputeListener` on a dependent instance — and so
-never fires a `PROPERTY_VALUE_CHANGED` [webhook](#webhooks) or [workflow](#workflow-engine); only
-directly-written properties do. For the same reason, `WorkflowValidator` rejects a `CALCULATED`
-property as a workflow's `triggerPropertyInternalName` (that trigger would simply never fire) and
-as an `UPDATE_PROPERTY` action's target (nothing to write to directly) — see
-[Workflow engine](#workflow-engine). A workflow *condition* can still read a `CALCULATED`
-property's current value like any other property, since a condition only reads, never writes.
+never fires a `PROPERTY_VALUE_CHANGED` [webhook](#webhooks); only directly-written properties do.
 
 Deleting a property or association still read by some `CALCULATED` property's formula is blocked
 (409), same as deleting anything else still referenced by dependent data — cascade included,
@@ -519,7 +503,7 @@ whether the dependency is same-schema or across a different, undeleted schema.
 ## Optimistic locking
 
 Every entity carries a `@Version` (`BaseAuditableEntity`, extended by every metadata, instance
-and [workflow](#workflow-engine)/[webhook](#webhooks) entity alike). Update requests must
+and [webhook](#webhooks) entity alike). Update requests must
 include the `version` read from the last GET; a stale version returns `409`
 (`ObjectOptimisticLockingFailureException`, mapped the same way for every resource type). For
 instances specifically, updating property values doesn't touch any column on the
@@ -543,15 +527,12 @@ The same pattern extends to [webhook](#webhooks) subscriber lookups
 `eventType:schemaInternalName`), read on every matching instance write just like metadata;
 registering or deleting a webhook clears that whole cache rather than evicting one key (see
 [Webhooks](#webhooks) for why).
-**Workflow definitions are not cached at all** — `WorkflowEventListener` queries
-`WorkflowDefinitionRepository` directly on every matching instance write, unlike the metadata and
-webhook-subscriber lookups it otherwise parallels. No caching has been added for it so far.
 
 ## Webhooks
 
 A **webhook** is a subscription: deliver a JSON payload to a URL when something happens to
-instance data. It predates the workflow engine (below) and is registration-only — a subscriber
-just gets notified; it has no conditions or in-app actions of its own.
+instance data. It is registration-only: a subscriber just gets notified, and any conditions or
+business logic are up to the subscriber.
 
 Base path: `/api/webhooks`
 
@@ -563,8 +544,7 @@ Base path: `/api/webhooks`
 | DELETE | `/{id}` | — | no update endpoint — delete and re-register to change a subscription |
 
 `eventType` is one of `INSTANCE_CREATED`, `INSTANCE_UPDATED`, `INSTANCE_DELETED`,
-`PROPERTY_VALUE_CHANGED` (`WebhookEventType`) — the same four kinds of instance-layer activity
-`WorkflowTriggerType` triggers on. Metadata-definition changes (Schema/Property/EnumType/
+`PROPERTY_VALUE_CHANGED` (`WebhookEventType`). Metadata-definition changes (Schema/Property/EnumType/
 Association edits) are out of scope — only `SchemaInstance`/`InstancePropertyValue` activity
 publishes an event today.
 
@@ -636,6 +616,11 @@ directly-written properties do (see [Calculated properties](#calculated-properti
 - **The log is cleaned up daily** (03:00 server time), since payloads can contain property values:
   `SUCCEEDED` rows are deleted after 7 days, all others after 30. `crm.webhook.log.*` sets the time
   and both periods. Deleting a webhook deletes its rows right away.
+- **A subscriber may write back to the CRM, but there is no loop protection.** Its writes fire
+  webhooks like any other, possibly the same one again. `INSTANCE_UPDATED` fires on every update,
+  even one that changes nothing; `PROPERTY_VALUE_CHANGED` only fires when a value really changed, so
+  prefer that and skip writes that aren't needed. Read the instance's current `version` first, and
+  handle a `409`.
 - Each POST uses a dedicated `RestClient` with a 5s connect / 10s read timeout, so one slow or
   unreachable subscriber can't hang a request indefinitely.
 - Subscriber lookups are cached per `eventType:schemaInternalName` key, since the dispatcher looks
@@ -644,194 +629,6 @@ directly-written properties do (see [Calculated properties](#calculated-properti
   registration feeds into every per-schema cache entry for its event type — acceptable since
   webhook registration changes are rare compared to instance writes.
 - Deleting a webhook is never blocked.
-
-## Workflow engine
-
-A **workflow** automates instance-level side effects the way Salesforce Process Builder or
-HubSpot Workflows do: *when* something happens to an instance of a schema, *if* its current
-property values match some conditions, *then* run a sequence of actions against that instance —
-no code, just REST/GraphQL-configured metadata, in the same style as schemas and properties.
-
-Base path: `/api/workflows`
-
-| Method | Path | Body | Notes |
-|---|---|---|---|
-| POST | `/` | `WorkflowDefinitionCreateRequest` | `schemaInternalName`, `name`, `triggerEventType`, `triggerPropertyInternalName?`, `active?` (default `true`), `conditions[]`, `actions[]` |
-| GET | `/?schemaInternalName=` | — | paginated list, optionally filtered by schema |
-| GET | `/{id}` | — | |
-| PUT | `/{id}` | `WorkflowDefinitionUpdateRequest` | `name`, `active`, `conditions[]`, `actions[]`, `version` — fully replaces conditions/actions; `schemaInternalName`/`triggerEventType`/`triggerPropertyInternalName` are immutable |
-| DELETE | `/{id}` | — | |
-
-### Trigger (the "when")
-
-`triggerEventType` is one of:
-
-| `triggerEventType` | Fires when |
-|---|---|
-| `INSTANCE_CREATED` | an instance of `schemaInternalName` is created |
-| `INSTANCE_UPDATED` | an instance of `schemaInternalName` is updated |
-| `INSTANCE_DELETED` | an instance of `schemaInternalName` is deleted |
-| `PROPERTY_VALUE_CHANGED` | `triggerPropertyInternalName` changes on an instance of `schemaInternalName` |
-
-`triggerPropertyInternalName` is required iff `triggerEventType=PROPERTY_VALUE_CHANGED` (and
-must be absent otherwise), and can't name a `CALCULATED` property — a recompute never fires
-`PROPERTY_VALUE_CHANGED`. For `INSTANCE_DELETED`, the instance is already gone by the time the
-workflow runs, so conditions and `CUSTOM` actions see the instance's *last known* property
-values (captured immediately before deletion), not a live read, and `UPDATE_PROPERTY` actions
-are rejected outright (see Actions below).
-
-### Conditions (the "if")
-
-`conditions[]` is a list of AND-combined guards, each `{ "propertyInternalName", "operator",
-"comparisonValue?" }`, evaluated against the triggering instance's *current* value of that
-property (its encoded form is resolved once per event, so condition order never affects which
-workflows match). `operator` is one of:
-
-| `operator` | Meaning | `comparisonValue` |
-|---|---|---|
-| `EQUALS` / `NOT_EQUALS` | value equals/doesn't equal `comparisonValue` | required; rejected on a `SELECT_MULTIPLE` property (use `CONTAINS`/`NOT_CONTAINS`) |
-| `CONTAINS` / `NOT_CONTAINS` | a `SELECT_MULTIPLE` property's selections do/don't include `comparisonValue` | required; only valid on `SELECT_MULTIPLE` |
-| `IS_NULL` / `IS_NOT_NULL` | value is/isn't null | must be absent |
-
-An empty `conditions[]` list means the workflow always runs when its trigger matches.
-
-### Actions (the "then")
-
-`actions[]` is an ordered sequence (`sequenceIndex`, unique, low to high) run against the
-triggering instance. `actionType` is one of:
-
-| `actionType` | What it does | Fields |
-|---|---|---|
-| `UPDATE_PROPERTY` | writes a literal `value` to `targetPropertyInternalName` on the triggering instance, through the real instance-update path (so it still dispatches webhooks and recomputes `CALCULATED` properties, like a direct API write) | `targetPropertyInternalName`, `value` — rejected if the target is `CALCULATED`, `READ_ONLY`/`HIDDEN`, or the workflow's `triggerEventType` is `INSTANCE_DELETED` (nothing left to write to) |
-| `CUSTOM` | invokes a registered `WorkflowActionHandler` Spring bean by name | `handlerKey`, `actionParams?` (freeform `Map<String, String>`) — `handlerKey` must match an actual registered bean (`WorkflowValidator` rejects an unknown one at save time); never arbitrary script execution, only application code the dev team already wrote and deployed |
-
-For a `SELECT_MULTIPLE` target property, `UPDATE_PROPERTY`'s `value` is a comma-joined list of
-`itemValue`s, same convention instance writes use. An action that throws aborts the rest of
-*that workflow's* remaining actions, but never stops another workflow matched by the same
-event — each matched workflow runs in its own transaction.
-
-A sample `CUSTOM` handler, `notifySlack` (`NotifySlackWorkflowActionHandler`), ships as a stand-in
-for a real Slack integration: it logs the channel/message/property values it would have sent.
-
-### Implementing a `CUSTOM` action
-
-A `CUSTOM` action is deliberately **not** scriptable at save time — there's no expression
-language or sandboxed interpreter a workflow author can type into `actionParams`. Instead, a
-developer implements `WorkflowActionHandler` as a Spring bean, and workflows reference it by that
-bean's name as `handlerKey`. This keeps execution to code the dev team already wrote, compiled,
-reviewed and deployed, never something supplied at workflow-configuration time.
-
-1. **Implement the interface** (`com.ronald.crm.workflow.handler.WorkflowActionHandler`),
-   registered as a named `@Component` — the bean name *is* the `handlerKey`:
-
-   ```java
-   @Component("createFollowUpTask")
-   public class CreateFollowUpTaskWorkflowActionHandler implements WorkflowActionHandler {
-
-       private final InstanceService instanceService;
-
-       public CreateFollowUpTaskWorkflowActionHandler(InstanceService instanceService) {
-           this.instanceService = instanceService;
-       }
-
-       @Override
-       public void execute(WorkflowActionContext context) {
-           String assignee = context.actionParams().getOrDefault("assignee", "unassigned");
-           Map<String, Object> taskProperties = Map.of(
-                   "subject", "Follow up on " + context.schemaInternalName() + " #" + context.instanceId(),
-                   "assignee", assignee);
-           instanceService.create("task", new InstanceCreateRequest(taskProperties));
-       }
-   }
-   ```
-
-2. **Read what the trigger gives you** from `WorkflowActionContext`:
-
-   | Field | Contents |
-   |---|---|
-   | `schemaInternalName()` / `instanceId()` | which instance triggered the workflow |
-   | `propertyValues()` | the triggering instance's current property values, decoded to their raw Java shape (`BigDecimal`, `LocalDate`, etc. — not `PropertyValueCodec`'s canonical strings), same as an `InstanceResponse`; for an `INSTANCE_DELETED`-triggered workflow this is the instance's *last known* values (it's already gone by the time a `CUSTOM` action runs), not a live read |
-   | `actionParams()` | the `Map<String, String>` configured on this specific `WorkflowAction` (never `null`; empty map when none were set) — the handler's own free-form config, e.g. a Slack channel, a task assignee, a template key |
-
-3. **Let failures throw.** An exception aborts the rest of *that workflow's* remaining actions
-   (a later action may depend on this one), but `WorkflowEventListener` catches it per workflow,
-   so it never stops a sibling workflow matched by the same event, nor the original write. Do not
-   swallow exceptions inside the handler just to be "safe" — a silently-failed side effect is
-   worse than a logged one.
-4. **Keep it synchronous and fast.** Handlers run inline, in the same request-independent
-   transaction as the rest of that workflow's actions. A handler that needs to do slow work
-   (an outbound HTTP call, a large batch job) should dispatch it asynchronously itself rather than
-   block here.
-5. **Instance writes are loop-protected automatically.** Anything the handler writes through
-   `InstanceService` carries the current workflow chain, so the chain-depth and cycle guards below
-   apply to it. The chain does not follow work onto another thread: capture
-   `WorkflowChainContext.current()` before handing off, and run that work inside
-   `WorkflowChainContext.runWith(chain, ...)`.
-6. **Reference it from a workflow**, exactly like the `notifySlack` example above, by the bean
-   name chosen in step 1:
-
-   ```json
-   { "sequenceIndex": 0, "actionType": "CUSTOM", "handlerKey": "createFollowUpTask",
-     "actionParams": { "assignee": "jane.doe" } }
-   ```
-
-   `WorkflowValidator` resolves `handlerKey` against the live set of registered
-   `WorkflowActionHandler` beans at save time (an injected `Map<String, WorkflowActionHandler>`,
-   keyed by bean name) and rejects an unknown one with a 400 — so a typo'd `handlerKey`, or one
-   for a handler that was since renamed/removed, is caught at workflow-save time, not at the next
-   time the trigger fires.
-
-No other wiring is needed: no registry to update by hand, no enum to extend — Spring's
-`Map<String, WorkflowActionHandler>` autowiring picks up every bean of that type automatically,
-the same pattern `instanceHandlers`/webhook dispatch beans in this codebase already use.
-
-### Execution model
-
-- Runs **after commit** of the triggering write, in its own transaction — a rolled-back write
-  never fires a workflow, and a workflow's effects (e.g. a chained `UPDATE_PROPERTY`) are
-  visible by the time the original API call returns (synchronous, not `@Async`).
-- The create/update response (REST, batch and GraphQL) is re-read after those workflows ran, so
-  its `version` and `properties` include their changes and can be used for the next update.
-- **Workflow chains**: an `UPDATE_PROPERTY`/instance-CRUD action can itself trigger another
-  workflow (e.g. workflow A updates a property that workflow B's `PROPERTY_VALUE_CHANGED`
-  trigger watches). `crm.workflow.max-chain-depth` (default `5`) hard-stops a chain once it
-  reaches that many hops; **cycle detection** independently rejects re-running a workflow whose
-  id is already in the chain that led to it (`A → B → A`), even under the depth cap — only that
-  one workflow is skipped, not the whole event. The check is by workflow, not by instance: a
-  `CUSTOM` handler that creates another instance of its own trigger schema doesn't re-run its own
-  workflow for that new instance, while other matching workflows still run for it.
-- **Database connections**: a chain's workflows run one after another, never nested, so one write
-  holds at most two connections (its own plus the current workflow's) at any chain depth. Every
-  concurrent write that triggers workflows still needs that second connection while holding its
-  first, so keep `spring.datasource.hikari.maximum-pool-size` (set to 30) above the number of such
-  writes expected at once.
-- An inactive workflow (`active: false`) is never matched, but stays editable/re-activatable.
-- Deleting a schema property still referenced by any workflow (its trigger, a condition, or an
-  `UPDATE_PROPERTY` target) is blocked (409), same as other dependent-data guards.
-
-### Example — flag orders placed with no address on file
-
-```json
-POST /api/workflows
-{
-  "schemaInternalName": "customer",
-  "name": "Flag customers with no address",
-  "triggerEventType": "PROPERTY_VALUE_CHANGED",
-  "triggerPropertyInternalName": "phone",
-  "conditions": [
-    { "propertyInternalName": "address", "operator": "IS_NULL" }
-  ],
-  "actions": [
-    { "sequenceIndex": 0, "actionType": "CUSTOM", "handlerKey": "notifySlack",
-      "actionParams": { "channel": "#sales", "message": "Customer updated their phone but has no address on file" } }
-  ]
-}
-```
-
-`WorkflowConditionOperator` has no numeric comparison operator today — only
-`EQUALS`/`NOT_EQUALS`/`CONTAINS`/`NOT_CONTAINS`/`IS_NULL`/`IS_NOT_NULL` — so a threshold-style
-check (e.g. "amount > 1000") isn't expressible directly; `EQUALS` against a known value (e.g. a
-`SELECT_SINGLE` status) is the closest fit for an exact-match condition.
 
 ## Pre-built Customer schema
 
@@ -846,10 +643,8 @@ Seeded via Liquibase (`src/main/resources/db/changelog/003-seed-customer-schema.
 | Address | `address` | STRING | no |
 | Phone | `phone` | PHONE_NUMBER | no |
 
-This is the only seed data in the app: no `CALCULATED` property, [webhook](#webhooks) or
-[workflow](#workflow-engine) ships pre-configured for `customer` (or any schema) — those are all
-demonstrated below against this one schema, but registered by hand, the same way an application
-built on this backend would register its own.
+This is the only seed data in the app: no `CALCULATED` property or [webhook](#webhooks) ships
+pre-configured for `customer` (or any schema). An application built on this backend registers its own.
 
 ```bash
 curl -X POST http://localhost:8080/api/data/customer/instances \
@@ -857,8 +652,8 @@ curl -X POST http://localhost:8080/api/data/customer/instances \
   -d '{"properties":{"firstName":"Jane","lastName":"Doe","email":"jane@example.com"}}'
 ```
 
-A full walkthrough, against this one pre-built schema, registering a webhook and a workflow and
-then triggering both with a single instance update:
+A full walkthrough, against this one pre-built schema, registering a webhook and then
+triggering it with an instance update:
 
 ```bash
 # 1. Register a webhook for any property change on a customer (see Webhooks)
@@ -866,23 +661,8 @@ curl -X POST http://localhost:8080/api/webhooks \
   -H "Content-Type: application/json" \
   -d '{"eventType":"PROPERTY_VALUE_CHANGED","url":"https://example.com/hooks/customer","schemaInternalName":"customer"}'
 
-# 2. Register the workflow from the Workflow engine example above: flag a customer whose
-#    phone just changed but who still has no address on file
-curl -X POST http://localhost:8080/api/workflows \
-  -H "Content-Type: application/json" \
-  -d '{
-        "schemaInternalName": "customer",
-        "name": "Flag customers with no address",
-        "triggerEventType": "PROPERTY_VALUE_CHANGED",
-        "triggerPropertyInternalName": "phone",
-        "conditions": [{ "propertyInternalName": "address", "operator": "IS_NULL" }],
-        "actions": [{ "sequenceIndex": 0, "actionType": "CUSTOM", "handlerKey": "notifySlack",
-          "actionParams": { "channel": "#sales", "message": "Customer updated their phone but has no address on file" } }]
-      }'
-
-# 3. Update the Jane Doe instance's phone (id 1, assuming a fresh database) — no address was
-#    ever set, so this single write both POSTs to the webhook URL above (async) and
-#    runs the workflow's notifySlack action (synchronous; check the application log for it)
+# 2. Update the Jane Doe instance's phone (id 1, assuming a fresh database), which POSTs to the
+#    webhook URL above (async)
 curl -X PUT http://localhost:8080/api/data/customer/instances/1 \
   -H "Content-Type: application/json" \
   -d '{"properties":{"phone":"+1-555-0100"},"version":0}'
