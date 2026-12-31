@@ -785,7 +785,7 @@ the same pattern `instanceHandlers`/webhook dispatch beans in this codebase alre
 - **Database connections**: a chain's workflows run one after another, never nested, so one write
   holds at most two connections (its own plus the current workflow's) at any chain depth. Every
   concurrent write that triggers workflows still needs that second connection while holding its
-  first, so set `spring.datasource.hikari.maximum-pool-size` (default 10) above the number of such
+  first, so keep `spring.datasource.hikari.maximum-pool-size` (set to 30) above the number of such
   writes expected at once.
 - An inactive workflow (`active: false`) is never matched, but stays editable/re-activatable.
 - Deleting a schema property still referenced by any workflow (its trigger, a condition, or an
