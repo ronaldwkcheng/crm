@@ -33,6 +33,6 @@ public class CacheConfig {
         cacheManager.setCaffeine(Caffeine.newBuilder()
                 .maximumSize(1_000)
                 .expireAfterWrite(30, TimeUnit.MINUTES));
-        return cacheManager;
+        return new TransactionSafeCacheManager(cacheManager);
     }
 }

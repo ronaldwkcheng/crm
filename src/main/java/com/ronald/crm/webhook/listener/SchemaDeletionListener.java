@@ -1,6 +1,5 @@
 package com.ronald.crm.webhook.listener;
 
-import com.ronald.crm.common.config.CacheNames;
 import com.ronald.crm.instance.event.SchemaInstancesDeletedEvent;
 import com.ronald.crm.metadata.event.SchemaDeletedEvent;
 import com.ronald.crm.webhook.domain.WebhookEventType;
@@ -10,8 +9,6 @@ import com.ronald.crm.webhook.service.WebhookSubscriber;
 import com.ronald.crm.webhook.web.dto.InstanceHistoryPayload;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -30,7 +27,6 @@ public class SchemaDeletionListener {
     private final WebhookService webhookService;
     private final WebhookDispatchService dispatchService;
     private final ApplicationEventPublisher eventPublisher;
-    private final CacheManager cacheManager;
 
     /** Deliveries to make once the schema delete has committed, to subscribers whose webhook may be gone by then. */
     record PendingDeliveries(List<WebhookSubscriber> subscribers, List<InstanceHistoryPayload> payloads) {
@@ -55,14 +51,5 @@ public class SchemaDeletionListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void deliverAfterCommit(PendingDeliveries pending) {
         dispatchService.dispatchAll(WebhookEventType.INSTANCE_DELETED, pending.subscribers(), pending.payloads());
-    }
-
-    /** Not before the commit: until then, another write could put the deleted webhooks back in the cache. */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void evictSubscribersAfterCommit(SchemaDeletedEvent event) {
-        Cache cache = cacheManager.getCache(CacheNames.WEBHOOK_SUBSCRIBERS);
-        if (cache != null) {
-            cache.clear();
-        }
     }
 }
