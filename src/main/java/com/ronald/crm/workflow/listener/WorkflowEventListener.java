@@ -46,8 +46,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * the whole event. Both guards log the chain at {@code WARN} when they truncate it, {@code DEBUG}
  * otherwise, so a chain's full path is reconstructable from the logs.
  *
- * <p>A failing step is logged and skipped, like {@code WebhookDispatchService}'s best-effort-per-item
- * precedent: it must not stop any other workflow still waiting in the loop.
+ * <p>A failing step is logged and skipped: it must not stop any other workflow still waiting in the loop.
  */
 @Component
 @RequiredArgsConstructor

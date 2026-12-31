@@ -51,7 +51,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * {@link SchemaPropertyFormulaDependency} that need an open session to resolve, and the recompute
  * itself writes -- both need a real transaction on this async thread.
  *
- * <p>Recompute is best-effort per dependent, mirroring {@code WebhookDispatchService}: one dependent
+ * <p>Recompute is best-effort per dependent: one dependent
  * failing (almost always {@link com.ronald.crm.common.exception.CalculatedPropertyEvaluationException},
  * e.g. a misconfigured formula) is logged and skipped rather than aborting the rest of the batch --
  * there is no request here to report the failure back to, and letting it propagate uncaught would

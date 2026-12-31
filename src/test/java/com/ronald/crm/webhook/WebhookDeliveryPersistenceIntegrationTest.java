@@ -1,0 +1,252 @@
+package com.ronald.crm.webhook;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.ronald.crm.instance.service.InstanceService;
+import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
+import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
+import com.ronald.crm.webhook.domain.WebhookDelivery;
+import com.ronald.crm.webhook.domain.WebhookDeliveryStatus;
+import com.ronald.crm.webhook.domain.WebhookEventType;
+import com.ronald.crm.webhook.repository.WebhookDeliveryRepository;
+import com.ronald.crm.webhook.service.WebhookDeliveryQueue;
+import com.ronald.crm.webhook.service.WebhookDeliveryQueue.ClaimedDelivery;
+import com.ronald.crm.webhook.service.WebhookDeliveryWorker;
+import com.ronald.crm.webhook.service.WebhookService;
+import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Covers what is stored about a delivery and how it is claimed. Not {@code @Transactional}: deliveries
+ * are only stored and sent around a real commit, so everything created here is deleted explicitly.
+ */
+@SpringBootTest
+class WebhookDeliveryPersistenceIntegrationTest {
+
+    private record Received(String deliveryId, String body) {
+    }
+
+    @Autowired
+    private InstanceService instanceService;
+    @Autowired
+    private WebhookService webhookService;
+    @Autowired
+    private WebhookDeliveryQueue queue;
+    @Autowired
+    private WebhookDeliveryWorker worker;
+    @Autowired
+    private WebhookDeliveryRepository deliveries;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<Long> webhookIds = new ArrayList<>();
+    private final List<Long> instanceIds = new ArrayList<>();
+    private final List<Received> received = new CopyOnWriteArrayList<>();
+    private HttpServer server;
+    private volatile int responseStatus = 200;
+
+    @BeforeEach
+    void startServer() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/hook", exchange -> {
+            received.add(new Received(exchange.getRequestHeaders().getFirst(WebhookDeliveryWorker.DELIVERY_ID_HEADER),
+                    new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+            if (responseStatus == 302) {
+                exchange.getResponseHeaders().add("Location", "/elsewhere");
+            }
+            exchange.sendResponseHeaders(responseStatus, -1);
+            exchange.close();
+        });
+        server.start();
+    }
+
+    @AfterEach
+    void cleanUp() {
+        webhookIds.forEach(webhookService::delete);
+        webhookIds.forEach(id -> assertThat(deliveriesTo(id)).isEmpty());
+        instanceIds.forEach(id -> instanceService.delete("customer", id, false));
+        server.stop(0);
+    }
+
+    @Test
+    void aSuccessfulDeliveryIsRecordedAndCarriesItsIdAndUtf8Payload() {
+        long webhookId = register(WebhookEventType.PROPERTY_VALUE_CHANGED, hookUrl());
+        long instanceId = createCustomer();
+        instanceService.update("customer", instanceId, new InstanceUpdateRequest(Map.of("lastName", "Šimůnek 張"), 0L));
+
+        WebhookDelivery delivery = awaitFinished(webhookId);
+        assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.SUCCEEDED);
+        assertThat(delivery.getAttemptCount()).isEqualTo(1);
+        assertThat(delivery.getLastHttpStatus()).isEqualTo(200);
+        assertThat(delivery.getLastError()).isNull();
+        assertThat(received).singleElement().satisfies(request -> {
+            assertThat(request.deliveryId()).isEqualTo(delivery.getId().toString());
+            assertThat(request.body()).contains("\"newValue\":\"Šimůnek 張\"").isEqualTo(delivery.getPayload());
+        });
+    }
+
+    @Test
+    void anErrorResponseIsRecordedAsFailed() {
+        responseStatus = 503;
+        assertFailedWithStatus(503);
+    }
+
+    @Test
+    void aRedirectIsRecordedAsFailedBecauseItIsNotFollowed() {
+        responseStatus = 302;
+        assertFailedWithStatus(302);
+    }
+
+    @Test
+    void anUnreachableSubscriberIsRecordedAsFailedWithoutAStatus() {
+        long webhookId = register(WebhookEventType.INSTANCE_CREATED, "http://127.0.0.1:1/unreachable");
+        createCustomer();
+
+        WebhookDelivery delivery = awaitFinished(webhookId);
+        assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.FAILED);
+        assertThat(delivery.getLastHttpStatus()).isNull();
+        assertThat(delivery.getLastError()).isNotBlank();
+    }
+
+    @Test
+    void aRolledBackWriteLeavesNoDelivery() {
+        long webhookId = register(WebhookEventType.INSTANCE_CREATED, hookUrl());
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            instanceService.create("customer", new InstanceCreateRequest(Map.of("firstName", "Never", "lastName", "Saved")));
+            status.setRollbackOnly();
+        });
+
+        assertThat(deliveriesTo(webhookId)).isEmpty();
+    }
+
+    @Test
+    void aDeliveryWhoseSenderDisappearedIsSentAgainOnceItsClaimExpires() {
+        long webhookId = register(WebhookEventType.INSTANCE_DELETED, hookUrl());
+        WebhookDelivery abandoned = store(webhookId, Instant.now().plusSeconds(60), 1);
+
+        assertThat(queue.findDueIds(Integer.MAX_VALUE)).doesNotContain(abandoned.getId());
+        worker.submit(List.of(abandoned.getId()));
+        await().during(Duration.ofMillis(300)).untilAsserted(() -> assertThat(received).isEmpty());
+
+        abandoned.setNextAttemptAt(Instant.now().minusSeconds(1));
+        deliveries.save(abandoned);
+        assertThat(queue.findDueIds(Integer.MAX_VALUE)).contains(abandoned.getId());
+        worker.submit(List.of(abandoned.getId()));
+
+        WebhookDelivery delivery = awaitFinished(webhookId);
+        assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.SUCCEEDED);
+        assertThat(delivery.getAttemptCount()).isEqualTo(2);
+    }
+
+    @Test
+    void onlyOneOfSeveralConcurrentClaimsSucceeds() throws Exception {
+        long webhookId = register(WebhookEventType.INSTANCE_DELETED, hookUrl());
+        Long id = store(webhookId, Instant.now().minusSeconds(1), 0).getId();
+
+        try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
+            List<Callable<Boolean>> claims = java.util.Collections.nCopies(8, () -> {
+                try {
+                    return queue.claim(id).isPresent();
+                } catch (org.springframework.dao.ConcurrencyFailureException lostRace) {
+                    return false;
+                }
+            });
+            int won = 0;
+            for (var claim : threads.invokeAll(claims)) {
+                won += claim.get() ? 1 : 0;
+            }
+            assertThat(won).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void anAttemptThatLostItsClaimCannotOverwriteTheLaterOne() {
+        long webhookId = register(WebhookEventType.INSTANCE_DELETED, hookUrl());
+        WebhookDelivery stored = store(webhookId, Instant.now().minusSeconds(1), 1);
+        ClaimedDelivery current = queue.claim(stored.getId()).orElseThrow();
+        ClaimedDelivery expired = new ClaimedDelivery(current.id(), current.attempt() - 1, current.webhookId(),
+                current.url(), current.eventType(), current.payload());
+
+        assertThat(queue.recordOutcome(expired, WebhookDeliveryStatus.FAILED, null, "too late")).isFalse();
+        assertThat(queue.recordOutcome(current, WebhookDeliveryStatus.SUCCEEDED, 200, null)).isTrue();
+        assertThat(awaitFinished(webhookId).getStatus()).isEqualTo(WebhookDeliveryStatus.SUCCEEDED);
+    }
+
+    @Test
+    void aDeliveryWhoseWebhookIsGoneIsDiscarded() {
+        long webhookId = register(WebhookEventType.INSTANCE_DELETED, hookUrl());
+        webhookService.delete(webhookIds.removeLast());
+        Long orphan = store(webhookId, Instant.now().minusSeconds(1), 0).getId();
+
+        Optional<ClaimedDelivery> claimed = queue.claim(orphan);
+
+        assertThat(claimed).isEmpty();
+        assertThat(deliveries.existsById(orphan)).isFalse();
+    }
+
+    private void assertFailedWithStatus(int status) {
+        long webhookId = register(WebhookEventType.INSTANCE_CREATED, hookUrl());
+        createCustomer();
+
+        WebhookDelivery delivery = awaitFinished(webhookId);
+        assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.FAILED);
+        assertThat(delivery.getLastHttpStatus()).isEqualTo(status);
+        assertThat(delivery.getLastError()).isNotBlank();
+    }
+
+    private WebhookDelivery awaitFinished(long webhookId) {
+        return await().atMost(Duration.ofSeconds(10)).until(() -> deliveriesTo(webhookId),
+                found -> found.size() == 1 && found.getFirst().getStatus() != WebhookDeliveryStatus.PENDING).getFirst();
+    }
+
+    private List<WebhookDelivery> deliveriesTo(long webhookId) {
+        return deliveries.findAll().stream().filter(d -> d.getWebhookId() == webhookId).toList();
+    }
+
+    private WebhookDelivery store(long webhookId, Instant nextAttemptAt, int attemptCount) {
+        WebhookDelivery delivery = new WebhookDelivery();
+        delivery.setWebhookId(webhookId);
+        delivery.setEventType(WebhookEventType.INSTANCE_DELETED);
+        delivery.setPayload("{}");
+        delivery.setNextAttemptAt(nextAttemptAt);
+        delivery.setAttemptCount(attemptCount);
+        return deliveries.save(delivery);
+    }
+
+    private long register(WebhookEventType eventType, String url) {
+        long id = webhookService.create(new WebhookCreateRequest(eventType, url, "customer")).id();
+        webhookIds.add(id);
+        return id;
+    }
+
+    private long createCustomer() {
+        long id = instanceService.create("customer", new InstanceCreateRequest(Map.of("firstName", "Ada", "lastName", "Lovelace"))).id();
+        instanceIds.add(id);
+        return id;
+    }
+
+    private String hookUrl() {
+        return "http://localhost:" + server.getAddress().getPort() + "/hook";
+    }
+}

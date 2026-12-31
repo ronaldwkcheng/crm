@@ -5,6 +5,7 @@ import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.webhook.assembler.WebhookAssembler;
 import com.ronald.crm.webhook.domain.Webhook;
 import com.ronald.crm.webhook.domain.WebhookEventType;
+import com.ronald.crm.webhook.repository.WebhookDeliveryRepository;
 import com.ronald.crm.webhook.repository.WebhookRepository;
 import com.ronald.crm.webhook.validator.WebhookValidator;
 import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class WebhookService {
 
     private final WebhookRepository webhookRepository;
+    private final WebhookDeliveryRepository webhookDeliveryRepository;
     private final WebhookValidator webhookValidator;
     private final WebhookAssembler webhookAssembler;
     private final CacheManager cacheManager;
@@ -72,6 +74,7 @@ public class WebhookService {
 
     public void delete(Long id) {
         Webhook webhook = findOrThrow(id);
+        webhookDeliveryRepository.deleteByWebhookId(id);
         webhookRepository.delete(webhook);
         evictSubscribersCache();
     }

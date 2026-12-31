@@ -19,3 +19,5 @@ databaseChangeLog:
       file: db/changelog/009-workflow-action-value-column-rename.yaml
   - include:
       file: db/changelog/010-workflow-action-custom-columns.yaml
+  - include:
+      file: db/changelog/011-webhook-delivery-table.yaml
