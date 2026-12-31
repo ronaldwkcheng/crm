@@ -12,6 +12,6 @@ public record InstanceDeletedPayload(
         WebhookEventType eventType,
         String schemaInternalName,
         Long instanceId,
-        Map<String, Object> properties,
+        Map<String, Object> historicalProperties,
         Instant occurredAt) {
 }

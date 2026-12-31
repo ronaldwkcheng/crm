@@ -137,7 +137,7 @@ class WebhookDispatchIntegrationTest {
             assertThat(body.get("schemaInternalName").asString()).isEqualTo("customer");
             assertThat(body.get("instanceId").asLong()).isEqualTo(instanceId);
             assertThat(body.has("occurredAt")).isTrue();
-            assertThat(body.get("properties")).isEqualTo(objectMapper.readTree(
+            assertThat(body.get("historicalProperties")).isEqualTo(objectMapper.readTree(
                     "{\"firstName\":\"Katherine\",\"lastName\":\"Johnson\",\"birthDate\":\"1918-08-26\"}"));
         }
     }
@@ -167,7 +167,7 @@ class WebhookDispatchIntegrationTest {
             mockMvc.perform(delete(url)).andExpect(status().isNoContent());
 
             assertThat(server.awaitRequests(1)).isTrue();
-            JsonNode properties = objectMapper.readTree(server.firstBody()).get("properties");
+            JsonNode properties = objectMapper.readTree(server.firstBody()).get("historicalProperties");
             assertThat(properties).isEqualTo(lastResponse.get("properties"));
             assertThat(properties.get("doubled").asDouble()).isEqualTo(25.0);
         } finally {

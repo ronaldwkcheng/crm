@@ -567,8 +567,9 @@ the first two.
 }
 ```
 
-`INSTANCE_DELETED` POSTs an `InstanceDeletedPayload`, which adds the instance's last `properties`,
-since a subscriber can no longer fetch them. They have the same form as in an instance response, with
+`INSTANCE_DELETED` POSTs an `InstanceDeletedPayload`, which adds the instance's last property
+values as `historicalProperties`, since a subscriber can no longer fetch them. They have the same form
+as `properties` in an instance response, with
 `CALCULATED` values included and properties without a value left out:
 
 ```json
@@ -576,7 +577,7 @@ since a subscriber can no longer fetch them. They have the same form as in an in
   "eventType": "INSTANCE_DELETED",
   "schemaInternalName": "customer",
   "instanceId": 42,
-  "properties": { "firstName": "Jane", "lastName": "Doe", "email": "jane@example.com" },
+  "historicalProperties": { "firstName": "Jane", "lastName": "Doe", "email": "jane@example.com" },
   "occurredAt": "2026-12-27T10:15:30Z"
 }
 ```

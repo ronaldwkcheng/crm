@@ -40,7 +40,7 @@ public class WebhookEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceDeleted(InstanceDeletedEvent event) {
         dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), new InstanceDeletedPayload(
-                WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), event.instanceId(), event.properties(), event.occurredAt()));
+                WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), event.instanceId(), event.historicalProperties(), event.occurredAt()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
