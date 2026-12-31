@@ -3,6 +3,7 @@ package com.ronald.crm.webhook.repository;
 import com.ronald.crm.webhook.domain.WebhookDelivery;
 import com.ronald.crm.webhook.domain.WebhookDeliveryStatus;
 import java.time.Instant;
+import java.util.Collection;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -25,4 +26,8 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
     @Modifying
     @Query("delete from WebhookDelivery d where d.webhookId = :webhookId")
     void deleteByWebhookId(@Param("webhookId") Long webhookId);
+
+    @Modifying
+    @Query("delete from WebhookDelivery d where d.status in :statuses and d.createdDate < :cutoff")
+    int deleteCreatedBefore(@Param("statuses") Collection<WebhookDeliveryStatus> statuses, @Param("cutoff") Instant cutoff);
 }

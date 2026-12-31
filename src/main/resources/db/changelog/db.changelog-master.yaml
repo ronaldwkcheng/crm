@@ -23,3 +23,5 @@ databaseChangeLog:
       file: db/changelog/011-webhook-delivery-table.yaml
   - include:
       file: db/changelog/012-webhook-delivery-as-log.yaml
+  - include:
+      file: db/changelog/013-webhook-delivery-cleanup-index.yaml
