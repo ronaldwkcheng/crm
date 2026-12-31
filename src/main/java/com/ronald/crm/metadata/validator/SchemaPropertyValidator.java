@@ -18,7 +18,6 @@ import com.ronald.crm.metadata.repository.SchemaAssociationRepository;
 import com.ronald.crm.metadata.repository.SchemaPropertyFormulaDependencyRepository;
 import com.ronald.crm.metadata.repository.SchemaPropertyRepository;
 import com.ronald.crm.metadata.service.InstanceExistenceChecker;
-import com.ronald.crm.metadata.service.WorkflowReferenceChecker;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyFormulaDependencyRequest;
 import java.util.ArrayList;
@@ -52,7 +51,6 @@ public class SchemaPropertyValidator {
     private final SchemaAssociationRepository schemaAssociationRepository;
     private final SchemaPropertyFormulaDependencyRepository schemaPropertyFormulaDependencyRepository;
     private final InstanceExistenceChecker instanceExistenceChecker;
-    private final WorkflowReferenceChecker workflowReferenceChecker;
 
     /** The formula-independent fields ({@code resultType}, {@code formulaExpression}, dependencies) resolved for a CALCULATED property. */
     public record ResolvedFormula(PropertyType resultType, String formulaExpression, List<SchemaPropertyFormulaDependency> dependencies) {
@@ -258,10 +256,6 @@ public class SchemaPropertyValidator {
                 || schemaPropertyFormulaDependencyRepository.existsByFarSideProperty(property)) {
             throw new ConflictException(
                     "Cannot delete property '" + property.getInternalName() + "' while a CALCULATED property depends on it");
-        }
-        if (workflowReferenceChecker.isReferencedByAWorkflow(property.getSchemaDefinition().getInternalName(), property.getInternalName())) {
-            throw new ConflictException("Cannot delete property '" + property.getInternalName()
-                    + "' while a workflow references it (as its trigger property, a condition, or an action target)");
         }
     }
 }

@@ -10,7 +10,6 @@ import com.ronald.crm.instance.event.InstanceCreatedEvent;
 import com.ronald.crm.instance.event.InstanceDeletedEvent;
 import com.ronald.crm.instance.event.InstancePropertyValueChangedEvent;
 import com.ronald.crm.instance.event.InstanceUpdatedEvent;
-import com.ronald.crm.instance.event.WorkflowChainContext;
 import com.ronald.crm.instance.repository.InstanceAssociationRepository;
 import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
 import com.ronald.crm.instance.repository.SchemaInstanceRepository;
@@ -77,7 +76,7 @@ public class InstanceService {
         List<InstancePropertyValue> computedValues = computeCalculatedProperties(instance, properties);
         instancePropertyValueRepository.saveAll(computedValues);
 
-        eventPublisher.publishEvent(new InstanceCreatedEvent(schema.getInternalName(), instance.getId(), Instant.now(), WorkflowChainContext.current()));
+        eventPublisher.publishEvent(new InstanceCreatedEvent(schema.getInternalName(), instance.getId(), Instant.now()));
         List<InstancePropertyValue> allValues = new ArrayList<>(values);
         allValues.addAll(computedValues);
         return toResponse(schema, instance, allValues);
@@ -160,7 +159,7 @@ public class InstanceService {
         Map<String, String> newEncodedByProperty = newValues.stream()
                 .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
         publishPropertyValueChangedEvents(schema, instance.getId(), byInternalName, oldEncodedByProperty, newEncodedByProperty, now);
-        eventPublisher.publishEvent(new InstanceUpdatedEvent(schema.getInternalName(), instance.getId(), now, WorkflowChainContext.current()));
+        eventPublisher.publishEvent(new InstanceUpdatedEvent(schema.getInternalName(), instance.getId(), now));
 
         List<InstancePropertyValue> allValues = instancePropertyValueRepository.findByInstance(instance);
         return toResponse(schema, instance, allValues);
@@ -294,7 +293,7 @@ public class InstanceService {
             Object oldValue = oldEncoded == null ? null : propertyValueCodec.decode(property, oldEncoded);
             Object newValue = newEncoded == null ? null : propertyValueCodec.decode(property, newEncoded);
             eventPublisher.publishEvent(new InstancePropertyValueChangedEvent(
-                    schema.getInternalName(), instanceId, propertyName, oldValue, newValue, occurredAt, WorkflowChainContext.current()));
+                    schema.getInternalName(), instanceId, propertyName, oldValue, newValue, occurredAt));
         }
     }
 
@@ -307,12 +306,9 @@ public class InstanceService {
             throw new ConflictException(
                     "Cannot delete instance " + id + " while associations link to it (pass cascade=true to remove them first)");
         }
-        Map<String, String> propertyValuesAtDeletion = instancePropertyValueRepository.findByInstance(instance).stream()
-                .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
         instancePropertyValueRepository.deleteByInstance(instance);
         schemaInstanceRepository.delete(instance);
-        eventPublisher.publishEvent(new InstanceDeletedEvent(
-                schema.getInternalName(), id, Instant.now(), WorkflowChainContext.current(), propertyValuesAtDeletion));
+        eventPublisher.publishEvent(new InstanceDeletedEvent(schema.getInternalName(), id, Instant.now()));
     }
 
     private SchemaInstance findOrThrow(SchemaDefinition schema, Long id) {
