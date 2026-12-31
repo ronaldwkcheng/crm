@@ -8,10 +8,12 @@ import com.ronald.crm.metadata.domain.PropertyType;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.metadata.domain.SchemaProperty;
 import com.ronald.crm.metadata.repository.SchemaPropertyRepository;
+import com.ronald.crm.metadata.service.SchemaDefinitionService;
 import com.ronald.crm.workflow.domain.WorkflowAction;
 import com.ronald.crm.workflow.domain.WorkflowDefinition;
 import com.ronald.crm.workflow.handler.WorkflowActionContext;
 import com.ronald.crm.workflow.handler.WorkflowActionHandler;
+import com.ronald.crm.workflow.repository.WorkflowDefinitionRepository;
 import com.ronald.crm.workflow.service.WorkflowActionParamsCodec;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,9 +39,9 @@ import org.springframework.transaction.annotation.Transactional;
  * unregistered {@code handlerKey} at save time, but the lookup here still defends against the bean
  * having been removed/renamed since -- same reason {@code executeUpdateProperty} re-resolves its
  * target property instead of trusting it still exists. For an {@code INSTANCE_DELETED}-triggered
- * workflow the instance is already gone, so {@code preDeletionPropertySnapshot} (non-null only in that
+ * workflow the instance is already gone, so {@code propertyValuesAtDeletion} (non-null only in that
  * case) is decoded and used in place of a live {@code InstanceService#get} read -- the deleted
- * instance's last known property values, same as {@code WorkflowEventListener} used to match this
+ * instance's last known property values, same as {@code WorkflowMatcher} used to match this
  * workflow's conditions.
  *
  * <p>{@code resultingWorkflowChain} is {@code workflow}'s own id appended to whatever chain led to it
@@ -51,20 +53,20 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>An action that throws aborts the rest of this workflow's actions (a later action may depend on
  * an earlier one having succeeded); the caller catches per workflow, not per action, so one workflow
- * failing does not stop any other workflow matched by the same event. {@link #execute} runs in its
- * own {@code REQUIRES_NEW} transaction so that guarantee actually holds: an {@code UPDATE_PROPERTY}
- * action's {@code InstanceService#update} call is itself {@code @Transactional} (default
- * {@code REQUIRED} propagation) and, absent this boundary, would join {@code WorkflowEventListener}'s
- * own {@code REQUIRES_NEW} transaction -- on failure Spring's AOP advice marks that *shared*
- * transaction rollback-only before the listener's per-workflow {@code catch} ever runs, so even a
- * caught exception would later cause an {@code UnexpectedRollbackException} at commit time, silently
- * discarding every other matched workflow's otherwise-successful work. A dedicated {@code REQUIRES_NEW}
- * transaction per workflow confines that damage to the one workflow that actually failed.
+ * failing does not stop any other workflow matched by the same event. {@link #execute} runs each
+ * workflow in one transaction of its own, so a failure rolls back exactly that workflow's writes. It
+ * must be {@code REQUIRES_NEW}: the caller runs after the triggering write committed but before that
+ * transaction is fully cleaned up, where plain {@code REQUIRED} could join the finished transaction.
+ *
+ * <p>The workflow is loaded here by id, since the transaction that matched it has already ended. One
+ * deleted or deactivated since then is skipped.
  */
 @Component
 @RequiredArgsConstructor
 public class WorkflowActionExecutor {
 
+    private final WorkflowDefinitionRepository workflowDefinitionRepository;
+    private final SchemaDefinitionService schemaDefinitionService;
     private final SchemaPropertyRepository schemaPropertyRepository;
     private final PropertyValueCodec propertyValueCodec;
     private final WorkflowActionParamsCodec actionParamsCodec;
@@ -72,13 +74,19 @@ public class WorkflowActionExecutor {
     private final InstanceService instanceService;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void execute(SchemaDefinition schema, Long instanceId, WorkflowDefinition workflow, List<Long> resultingWorkflowChain,
-                         Map<String, String> preDeletionPropertySnapshot) {
+    public void execute(Long workflowId, WorkflowTrigger trigger, List<Long> resultingWorkflowChain) {
+        WorkflowDefinition workflow = workflowDefinitionRepository.findById(workflowId)
+                .filter(WorkflowDefinition::isActive)
+                .orElse(null);
+        if (workflow == null) {
+            return;
+        }
+        SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(trigger.schemaInternalName());
         WorkflowChainContext.runWith(resultingWorkflowChain, () -> {
             for (WorkflowAction action : workflow.getActions()) {
                 switch (action.getActionType()) {
-                    case UPDATE_PROPERTY -> executeUpdateProperty(schema, instanceId, action);
-                    case CUSTOM -> executeCustom(schema, instanceId, action, preDeletionPropertySnapshot);
+                    case UPDATE_PROPERTY -> executeUpdateProperty(schema, trigger.instanceId(), action);
+                    case CUSTOM -> executeCustom(schema, trigger.instanceId(), action, trigger.propertyValuesAtDeletion());
                 }
             }
         });

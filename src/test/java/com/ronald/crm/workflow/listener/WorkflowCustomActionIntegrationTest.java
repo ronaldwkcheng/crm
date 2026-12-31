@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.qos.logback.classic.Level;
@@ -11,6 +12,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
+import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
 import com.ronald.crm.metadata.domain.PropertyType;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyCreateRequest;
@@ -202,6 +204,36 @@ class WorkflowCustomActionIntegrationTest {
                 .toList();
         assertThat(infoLogs).hasSize(1);
         assertThat(infoLogs.get(0)).contains("instanceId=" + closedId);
+    }
+
+    @Test
+    void aWorkflowsChainedEffectsFinishBeforeItsSiblingRuns() throws Exception {
+        String schema = "wf_custom_action_order_test";
+        createSchema(schema);
+        createProperty(schema, stringProperty("A", "a"));
+        createProperty(schema, stringProperty("B", "b"));
+
+        createWorkflow(new WorkflowDefinitionCreateRequest(
+                schema, "a to b", WorkflowTriggerType.PROPERTY_VALUE_CHANGED, "a", null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.UPDATE_PROPERTY, "b", "fromA"))));
+        createWorkflow(notifying(schema, WorkflowTriggerType.PROPERTY_VALUE_CHANGED, "a", "sibling"));
+        createWorkflow(notifying(schema, WorkflowTriggerType.PROPERTY_VALUE_CHANGED, "b", "chained"));
+        createWorkflow(notifying(schema, WorkflowTriggerType.INSTANCE_UPDATED, null, "updated"));
+
+        long id = createInstance(schema, Map.of("a", "start"));
+        mockMvc.perform(put("/api/data/" + schema + "/instances/" + id).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new InstanceUpdateRequest(Map.of("a", "changed"), 0L))))
+                .andExpect(status().isOk());
+
+        // "a to b" causes its own property-change and update events; both are fully handled before the
+        // sibling matched by the original change, and the original write's own update event comes last.
+        assertThat(logAppender.list).extracting(e -> e.getFormattedMessage().replaceAll(".*message=\"(\\w+)\".*", "$1"))
+                .containsExactly("chained", "updated", "sibling", "updated");
+    }
+
+    private static WorkflowDefinitionCreateRequest notifying(String schema, WorkflowTriggerType trigger, String property, String message) {
+        return new WorkflowDefinitionCreateRequest(schema, message, trigger, property, null, List.of(),
+                List.of(new WorkflowActionRequest(0, WorkflowActionType.CUSTOM, null, null, "notifySlack", Map.of("message", message))));
     }
 
     private SchemaPropertyCreateRequest stringProperty(String displayName, String internalName) {

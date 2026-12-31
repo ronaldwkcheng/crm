@@ -140,7 +140,7 @@ com.ronald.crm
 │   ├── validator     WorkflowValidator — validates + canonicalizes a workflow against live schema metadata
 │   ├── assembler     WorkflowAssembler — DTO <-> entity mapping
 │   ├── service       WorkflowDefinitionService (CRUD), WorkflowActionParamsCodec
-│   ├── listener      WorkflowEventListener (matches + fires) and WorkflowActionExecutor (runs actions)
+│   ├── listener      WorkflowEventListener (runs the chain loop), WorkflowMatcher (trigger + conditions) and WorkflowActionExecutor (runs actions)
 │   ├── handler       WorkflowActionHandler SPI + sample CUSTOM handler beans (e.g. notifySlack)
 │   └── web           controller + request/response DTOs
 └── graphql           GraphQL controllers (@QueryMapping/@MutationMapping) over the same
@@ -782,6 +782,11 @@ the same pattern `instanceHandlers`/webhook dispatch beans in this codebase alre
   one workflow is skipped, not the whole event. The check is by workflow, not by instance: a
   `CUSTOM` handler that creates another instance of its own trigger schema doesn't re-run its own
   workflow for that new instance, while other matching workflows still run for it.
+- **Database connections**: a chain's workflows run one after another, never nested, so one write
+  holds at most two connections (its own plus the current workflow's) at any chain depth. Every
+  concurrent write that triggers workflows still needs that second connection while holding its
+  first, so set `spring.datasource.hikari.maximum-pool-size` (default 10) above the number of such
+  writes expected at once.
 - An inactive workflow (`active: false`) is never matched, but stays editable/re-activatable.
 - Deleting a schema property still referenced by any workflow (its trigger, a condition, or an
   `UPDATE_PROPERTY` target) is blocked (409), same as other dependent-data guards.
