@@ -130,7 +130,7 @@ com.ronald.crm
 │   ├── repository
 │   ├── validator     WebhookValidator — schema existence + duplicate-registration checks
 │   ├── assembler     WebhookAssembler — DTO <-> entity mapping
-│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDeliveryQueue (stored deliveries), WebhookDeliveryWorker (sending)
+│   ├── service        WebhookService (CRUD + cached subscriber lookup), WebhookDeliveryQueue (stored deliveries), WebhookDeliveryWorker (sending), WebhookRetryPolicy
 │   ├── listener       WebhookEventListener — bridges instance domain events to delivery
 │   ├── config        async executor, polling + RestClient beans for delivery
 │   └── web            controller + request/response + payload DTOs
@@ -616,16 +616,24 @@ directly-written properties do (see [Calculated properties](#calculated-properti
 - **Async.** `WebhookDeliveryWorker` sends them right after commit on a dedicated bounded thread pool
   (2 core / 10 max threads, a 500-deep queue). The API call never waits on a subscriber, and no
   database connection is held while sending. A poll every `crm.webhook.poll-interval` (default 5s)
-  picks up anything that was missed, e.g. because the app restarted or the queue was full.
+  sends due retries and anything that was missed, e.g. because the app restarted or the queue was full.
 - **At least once.** An attempt claims its delivery for 60 seconds. If the app stops mid-send, the
   delivery is sent again after that, so a subscriber can receive the same event twice. Every request
   carries an `X-Webhook-Delivery-Id` header that stays the same when a delivery is sent again: use it
   to ignore duplicates. Order is not guaranteed; compare `occurredAt`.
 - Each POST uses a dedicated `RestClient` with a 5s connect / 10s read timeout, so one slow or
   unreachable subscriber can't hang a sending thread indefinitely.
-- **No retries yet.** Only a 2xx response counts as delivered. Anything else (timeout, connection
-  refused, any other status, including a redirect, which is not followed) is logged at `WARN`,
-  recorded as `FAILED` with its status and error, and not sent again.
+- **Retries.** Only a 2xx response counts as delivered. What happens otherwise depends on the failure:
+
+  | Result | Action |
+  |---|---|
+  | No response (timeout, connection refused), 408, 429, 5xx | sent again after the next delay in `crm.webhook.retry-delays` |
+  | Any other status, including a redirect (not followed), or an unusable URL | `FAILED` immediately |
+
+  The default delays are `30s,2m,10m,1h,6h`: 6 attempts over about 7 hours, then `FAILED`. Up to 20%
+  is added at random so retries don't all arrive together. A `Retry-After` header on a 429 or 503
+  postpones the retry further, up to the longest configured delay. Every failed attempt is logged at
+  `WARN`, and the latest status and error are stored with the delivery.
 - Stored payloads can contain property values and are not cleaned up yet, other than by deleting
   their webhook.
 - Subscriber lookups are cached per `eventType:schemaInternalName` key, since the dispatcher looks

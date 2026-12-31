@@ -20,7 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * The stored queue of webhook deliveries. Every method is one short transaction; sending happens
- * between {@link #claim} and {@link #recordOutcome}, in {@code WebhookDeliveryWorker}, so no database
+ * between {@link #claim} and recording the outcome, in {@code WebhookDeliveryWorker}, so no database
  * connection is held while waiting for a subscriber.
  */
 @Service
@@ -85,10 +85,24 @@ public class WebhookDeliveryQueue {
     }
 
     /** @return false if the attempt lost its lease meanwhile, so its outcome was not recorded */
-    public boolean recordOutcome(ClaimedDelivery delivery, WebhookDeliveryStatus status, Integer httpStatus, String error) {
+    public boolean recordSuccess(ClaimedDelivery delivery, int httpStatus) {
+        return record(delivery, WebhookDeliveryStatus.SUCCEEDED, Instant.now(), httpStatus, null);
+    }
+
+    /**
+     * @param retryAt when to send again, or null to give up
+     * @return false if the attempt lost its lease meanwhile, so its outcome was not recorded
+     */
+    public boolean recordFailure(ClaimedDelivery delivery, Integer httpStatus, String error, Instant retryAt) {
+        return retryAt == null
+                ? record(delivery, WebhookDeliveryStatus.FAILED, Instant.now(), httpStatus, error)
+                : record(delivery, WebhookDeliveryStatus.PENDING, retryAt, httpStatus, error);
+    }
+
+    private boolean record(ClaimedDelivery delivery, WebhookDeliveryStatus status, Instant nextAttemptAt, Integer httpStatus, String error) {
         String truncated = error != null && error.length() > MAX_ERROR_LENGTH ? error.substring(0, MAX_ERROR_LENGTH) : error;
         return webhookDeliveryRepository.recordOutcome(
-                delivery.id(), delivery.attempt(), status, httpStatus, truncated, Instant.now()) == 1;
+                delivery.id(), delivery.attempt(), status, nextAttemptAt, httpStatus, truncated, Instant.now()) == 1;
     }
 
     private static WebhookDelivery newDelivery(Long webhookId, WebhookEventType eventType, String json, Instant now) {

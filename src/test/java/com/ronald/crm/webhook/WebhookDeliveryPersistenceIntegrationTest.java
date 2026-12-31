@@ -74,6 +74,9 @@ class WebhookDeliveryPersistenceIntegrationTest {
             if (responseStatus == 302) {
                 exchange.getResponseHeaders().add("Location", "/elsewhere");
             }
+            if (responseStatus == 429) {
+                exchange.getResponseHeaders().add("Retry-After", "3601");
+            }
             exchange.sendResponseHeaders(responseStatus, -1);
             exchange.close();
         });
@@ -106,9 +109,9 @@ class WebhookDeliveryPersistenceIntegrationTest {
     }
 
     @Test
-    void anErrorResponseIsRecordedAsFailed() {
-        responseStatus = 503;
-        assertFailedWithStatus(503);
+    void aRejectionIsRecordedAsFailedWithoutARetry() {
+        responseStatus = 400;
+        assertFailedWithStatus(400);
     }
 
     @Test
@@ -118,14 +121,71 @@ class WebhookDeliveryPersistenceIntegrationTest {
     }
 
     @Test
-    void anUnreachableSubscriberIsRecordedAsFailedWithoutAStatus() {
+    void anUnreachableSubscriberIsRetriedAndHasNoStatus() {
         long webhookId = register(WebhookEventType.INSTANCE_CREATED, "http://127.0.0.1:1/unreachable");
+        createCustomer();
+
+        WebhookDelivery delivery = awaitFailedAttempt(webhookId, 1);
+        assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.PENDING);
+        assertThat(delivery.getNextAttemptAt()).isAfter(Instant.now());
+        assertThat(delivery.getLastHttpStatus()).isNull();
+    }
+
+    @Test
+    void anUnusableUrlIsRecordedAsFailedWithoutARetry() {
+        long webhookId = register(WebhookEventType.INSTANCE_CREATED, "http://localhost/{unresolved}");
         createCustomer();
 
         WebhookDelivery delivery = awaitFinished(webhookId);
         assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.FAILED);
         assertThat(delivery.getLastHttpStatus()).isNull();
-        assertThat(delivery.getLastError()).isNotBlank();
+        assertThat(delivery.getLastError()).contains("unresolved");
+    }
+
+    @Test
+    void aTemporaryFailureIsRetriedUnderTheSameIdUntilItSucceeds() {
+        responseStatus = 503;
+        long webhookId = register(WebhookEventType.INSTANCE_CREATED, hookUrl());
+        createCustomer();
+
+        WebhookDelivery delivery = awaitFailedAttempt(webhookId, 1);
+        assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.PENDING);
+        assertThat(delivery.getLastHttpStatus()).isEqualTo(503);
+        assertThat(queue.findDueIds(Integer.MAX_VALUE)).doesNotContain(delivery.getId());
+
+        sendNow(delivery);
+        delivery = awaitFailedAttempt(webhookId, 2);
+        responseStatus = 200;
+        sendNow(delivery);
+
+        delivery = awaitFinished(webhookId);
+        assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.SUCCEEDED);
+        assertThat(delivery.getAttemptCount()).isEqualTo(3);
+        assertThat(delivery.getLastError()).isNull();
+        assertThat(received).hasSize(3).containsOnly(new Received(delivery.getId().toString(), delivery.getPayload()));
+    }
+
+    @Test
+    void aDeliveryIsGivenUpAfterItsLastRetryFails() {
+        responseStatus = 500;
+        long webhookId = register(WebhookEventType.INSTANCE_DELETED, hookUrl());
+        // The default schedule has 5 retries, so attempt 6 is the last one.
+        sendNow(store(webhookId, Instant.now(), 4));
+        sendNow(awaitFailedAttempt(webhookId, 5));
+
+        WebhookDelivery delivery = awaitFinished(webhookId);
+        assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.FAILED);
+        assertThat(delivery.getAttemptCount()).isEqualTo(6);
+    }
+
+    @Test
+    void theSubscribersRetryAfterIsRespected() {
+        responseStatus = 429;
+        long webhookId = register(WebhookEventType.INSTANCE_CREATED, hookUrl());
+        Instant before = Instant.now();
+        createCustomer();
+
+        assertThat(awaitFailedAttempt(webhookId, 1).getNextAttemptAt()).isAfterOrEqualTo(before.plusSeconds(3600));
     }
 
     @Test
@@ -188,8 +248,8 @@ class WebhookDeliveryPersistenceIntegrationTest {
         ClaimedDelivery expired = new ClaimedDelivery(current.id(), current.attempt() - 1, current.webhookId(),
                 current.url(), current.eventType(), current.payload());
 
-        assertThat(queue.recordOutcome(expired, WebhookDeliveryStatus.FAILED, null, "too late")).isFalse();
-        assertThat(queue.recordOutcome(current, WebhookDeliveryStatus.SUCCEEDED, 200, null)).isTrue();
+        assertThat(queue.recordFailure(expired, null, "too late", null)).isFalse();
+        assertThat(queue.recordSuccess(current, 200)).isTrue();
         assertThat(awaitFinished(webhookId).getStatus()).isEqualTo(WebhookDeliveryStatus.SUCCEEDED);
     }
 
@@ -213,6 +273,25 @@ class WebhookDeliveryPersistenceIntegrationTest {
         assertThat(delivery.getStatus()).isEqualTo(WebhookDeliveryStatus.FAILED);
         assertThat(delivery.getLastHttpStatus()).isEqualTo(status);
         assertThat(delivery.getLastError()).isNotBlank();
+    }
+
+    /** Makes a delivery due and sends it, standing in for time passing and the poll. */
+    private void sendNow(WebhookDelivery delivery) {
+        delivery.setNextAttemptAt(Instant.now().minusSeconds(1));
+        deliveries.save(delivery);
+        worker.submit(List.of(delivery.getId()));
+    }
+
+    /**
+     * Waits for the attempt's outcome, not just its claim, which already counts the attempt. A claimed
+     * delivery is recognizable by being due exactly one 60-second lease after its last update.
+     */
+    private WebhookDelivery awaitFailedAttempt(long webhookId, int attempt) {
+        return await().atMost(Duration.ofSeconds(10)).until(() -> deliveriesTo(webhookId),
+                found -> found.size() == 1 && found.getFirst().getAttemptCount() == attempt
+                        && found.getFirst().getLastError() != null
+                        && Duration.between(found.getFirst().getLastUpdatedDate(), found.getFirst().getNextAttemptAt())
+                                .compareTo(Duration.ofSeconds(60)) != 0).getFirst();
     }
 
     private WebhookDelivery awaitFinished(long webhookId) {

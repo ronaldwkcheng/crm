@@ -46,7 +46,7 @@ public class WebhookDelivery extends BaseAuditableEntity {
     @Column(name = "next_attempt_at", nullable = false)
     private Instant nextAttemptAt;
 
-    /** Null when no response was received at all. */
+    /** Of the latest attempt with a known outcome; null when it got no response at all. */
     @Column(name = "last_http_status")
     private Integer lastHttpStatus;
 

@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClient;
 class WebhookDeliveryWorkerTest {
 
     private final WebhookDeliveryQueue queue = mock(WebhookDeliveryQueue.class);
+    private final WebhookRetryPolicy retryPolicy = new WebhookRetryPolicy(List.of());
 
     @Test
     void thePollAttemptsEveryDueDelivery() {
@@ -23,7 +24,7 @@ class WebhookDeliveryWorkerTest {
         when(queue.claim(1L)).thenReturn(Optional.empty());
         when(queue.claim(2L)).thenReturn(Optional.empty());
 
-        new WebhookDeliveryWorker(queue, mock(RestClient.class), Runnable::run).pollDueDeliveries();
+        new WebhookDeliveryWorker(queue, retryPolicy, mock(RestClient.class), Runnable::run).pollDueDeliveries();
 
         verify(queue).claim(1L);
         verify(queue).claim(2L);
@@ -31,7 +32,7 @@ class WebhookDeliveryWorkerTest {
 
     @Test
     void aFullExecutorLeavesDeliveriesUnclaimedForTheNextPoll() {
-        WebhookDeliveryWorker worker = new WebhookDeliveryWorker(queue, mock(RestClient.class), task -> {
+        WebhookDeliveryWorker worker = new WebhookDeliveryWorker(queue, retryPolicy, mock(RestClient.class), task -> {
             throw new RejectedExecutionException("full");
         });
 
