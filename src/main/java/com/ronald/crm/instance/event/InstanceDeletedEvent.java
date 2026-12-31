@@ -8,8 +8,8 @@ import java.util.Map;
  * Published after an instance delete transaction commits; consumed by the webhook dispatcher and
  * {@code WorkflowEventListener}. {@code workflowChain} is the ordered ids of every
  * {@code WorkflowDefinition} whose action led, directly or transitively, to this event -- empty for a
- * direct API delete. No Phase 1/2 action type deletes an instance, so it is always empty for now; see
- * {@code WorkflowEventListener}'s chain-depth and cycle guards.
+ * direct API delete; see {@link WorkflowChainContext} and {@code WorkflowEventListener}'s
+ * chain-depth and cycle guards.
  *
  * @param propertyValuesAtDeletion the deleted instance's property values as they stood immediately
  *                                  before deletion, encoded the same way {@code InstancePropertyValue

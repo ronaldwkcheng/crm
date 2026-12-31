@@ -10,6 +10,7 @@ import com.ronald.crm.instance.event.InstanceCreatedEvent;
 import com.ronald.crm.instance.event.InstanceDeletedEvent;
 import com.ronald.crm.instance.event.InstancePropertyValueChangedEvent;
 import com.ronald.crm.instance.event.InstanceUpdatedEvent;
+import com.ronald.crm.instance.event.WorkflowChainContext;
 import com.ronald.crm.instance.repository.InstanceAssociationRepository;
 import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
 import com.ronald.crm.instance.repository.SchemaInstanceRepository;
@@ -76,7 +77,7 @@ public class InstanceService {
         List<InstancePropertyValue> computedValues = computeCalculatedProperties(instance, properties);
         instancePropertyValueRepository.saveAll(computedValues);
 
-        eventPublisher.publishEvent(new InstanceCreatedEvent(schema.getInternalName(), instance.getId(), Instant.now(), List.of()));
+        eventPublisher.publishEvent(new InstanceCreatedEvent(schema.getInternalName(), instance.getId(), Instant.now(), WorkflowChainContext.current()));
         List<InstancePropertyValue> allValues = new ArrayList<>(values);
         allValues.addAll(computedValues);
         return toResponse(schema, instance, allValues);
@@ -101,18 +102,6 @@ public class InstanceService {
     }
 
     public InstanceResponse update(String schemaInternalName, Long id, InstanceUpdateRequest request) {
-        return update(schemaInternalName, id, request, List.of());
-    }
-
-    /**
-     * {@code workflowChain} lets {@code WorkflowActionExecutor} tag the resulting instance events with
-     * the ordered ids of every {@code WorkflowDefinition} that led to this write (its own id appended
-     * to whatever chain the triggering event already carried), so {@code WorkflowEventListener}'s
-     * chain-depth and cycle guards can tell a workflow-caused write apart from a direct API update
-     * (empty chain, via the no-arg overload above). Every other caller must use the overload above,
-     * not this one directly.
-     */
-    public InstanceResponse update(String schemaInternalName, Long id, InstanceUpdateRequest request, List<Long> workflowChain) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance instance = findOrThrow(schema, id);
         if (!instance.getVersion().equals(request.version())) {
@@ -170,8 +159,8 @@ public class InstanceService {
         // never fire PROPERTY_VALUE_CHANGED (see FormulaEvaluationService javadoc).
         Map<String, String> newEncodedByProperty = newValues.stream()
                 .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
-        publishPropertyValueChangedEvents(schema, instance.getId(), byInternalName, oldEncodedByProperty, newEncodedByProperty, now, workflowChain);
-        eventPublisher.publishEvent(new InstanceUpdatedEvent(schema.getInternalName(), instance.getId(), now, workflowChain));
+        publishPropertyValueChangedEvents(schema, instance.getId(), byInternalName, oldEncodedByProperty, newEncodedByProperty, now);
+        eventPublisher.publishEvent(new InstanceUpdatedEvent(schema.getInternalName(), instance.getId(), now, WorkflowChainContext.current()));
 
         List<InstancePropertyValue> allValues = instancePropertyValueRepository.findByInstance(instance);
         return toResponse(schema, instance, allValues);
@@ -292,7 +281,7 @@ public class InstanceService {
 
     private void publishPropertyValueChangedEvents(SchemaDefinition schema, Long instanceId, Map<String, SchemaProperty> byInternalName,
                                                      Map<String, String> oldEncodedByProperty, Map<String, String> newEncodedByProperty,
-                                                     Instant occurredAt, List<Long> workflowChain) {
+                                                     Instant occurredAt) {
         Set<String> touchedProperties = new HashSet<>(oldEncodedByProperty.keySet());
         touchedProperties.addAll(newEncodedByProperty.keySet());
         for (String propertyName : touchedProperties) {
@@ -305,7 +294,7 @@ public class InstanceService {
             Object oldValue = oldEncoded == null ? null : propertyValueCodec.decode(property, oldEncoded);
             Object newValue = newEncoded == null ? null : propertyValueCodec.decode(property, newEncoded);
             eventPublisher.publishEvent(new InstancePropertyValueChangedEvent(
-                    schema.getInternalName(), instanceId, propertyName, oldValue, newValue, occurredAt, workflowChain));
+                    schema.getInternalName(), instanceId, propertyName, oldValue, newValue, occurredAt, WorkflowChainContext.current()));
         }
     }
 
@@ -322,7 +311,8 @@ public class InstanceService {
                 .collect(Collectors.toMap(v -> v.getProperty().getInternalName(), InstancePropertyValue::getValue));
         instancePropertyValueRepository.deleteByInstance(instance);
         schemaInstanceRepository.delete(instance);
-        eventPublisher.publishEvent(new InstanceDeletedEvent(schema.getInternalName(), id, Instant.now(), List.of(), propertyValuesAtDeletion));
+        eventPublisher.publishEvent(new InstanceDeletedEvent(
+                schema.getInternalName(), id, Instant.now(), WorkflowChainContext.current(), propertyValuesAtDeletion));
     }
 
     private SchemaInstance findOrThrow(SchemaDefinition schema, Long id) {

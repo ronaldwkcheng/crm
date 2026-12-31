@@ -744,7 +744,12 @@ reviewed and deployed, never something supplied at workflow-configuration time.
    transaction as the rest of that workflow's actions. A handler that needs to do slow work
    (an outbound HTTP call, a large batch job) should dispatch it asynchronously itself rather than
    block here.
-5. **Reference it from a workflow**, exactly like the `notifySlack` example above, by the bean
+5. **Instance writes are loop-protected automatically.** Anything the handler writes through
+   `InstanceService` carries the current workflow chain, so the chain-depth and cycle guards below
+   apply to it. The chain does not follow work onto another thread: capture
+   `WorkflowChainContext.current()` before handing off, and run that work inside
+   `WorkflowChainContext.runWith(chain, ...)`.
+6. **Reference it from a workflow**, exactly like the `notifySlack` example above, by the bean
    name chosen in step 1:
 
    ```json
@@ -774,7 +779,9 @@ the same pattern `instanceHandlers`/webhook dispatch beans in this codebase alre
   trigger watches). `crm.workflow.max-chain-depth` (default `5`) hard-stops a chain once it
   reaches that many hops; **cycle detection** independently rejects re-running a workflow whose
   id is already in the chain that led to it (`A → B → A`), even under the depth cap — only that
-  one workflow is skipped, not the whole event.
+  one workflow is skipped, not the whole event. The check is by workflow, not by instance: a
+  `CUSTOM` handler that creates another instance of its own trigger schema doesn't re-run its own
+  workflow for that new instance, while other matching workflows still run for it.
 - An inactive workflow (`active: false`) is never matched, but stays editable/re-activatable.
 - Deleting a schema property still referenced by any workflow (its trigger, a condition, or an
   `UPDATE_PROPERTY` target) is blocked (409), same as other dependent-data guards.
