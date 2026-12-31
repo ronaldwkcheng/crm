@@ -6,8 +6,8 @@ import com.ronald.crm.instance.event.InstancePropertyValueChangedEvent;
 import com.ronald.crm.instance.event.InstanceUpdatedEvent;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.service.WebhookDispatchService;
-import com.ronald.crm.webhook.web.dto.InstanceDeletedPayload;
 import com.ronald.crm.webhook.web.dto.InstanceEventPayload;
+import com.ronald.crm.webhook.web.dto.InstanceHistoryPayload;
 import com.ronald.crm.webhook.web.dto.PropertyValueChangedPayload;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -33,13 +33,13 @@ public class WebhookEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceUpdated(InstanceUpdatedEvent event) {
-        dispatchService.dispatch(WebhookEventType.INSTANCE_UPDATED, event.schemaInternalName(), new InstanceEventPayload(
-                WebhookEventType.INSTANCE_UPDATED, event.schemaInternalName(), event.instanceId(), event.occurredAt()));
+        dispatchService.dispatch(WebhookEventType.INSTANCE_UPDATED, event.schemaInternalName(), new InstanceHistoryPayload(
+                WebhookEventType.INSTANCE_UPDATED, event.schemaInternalName(), event.instanceId(), event.historicalProperties(), event.occurredAt()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInstanceDeleted(InstanceDeletedEvent event) {
-        dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), new InstanceDeletedPayload(
+        dispatchService.dispatch(WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), new InstanceHistoryPayload(
                 WebhookEventType.INSTANCE_DELETED, event.schemaInternalName(), event.instanceId(), event.historicalProperties(), event.occurredAt()));
     }
 
