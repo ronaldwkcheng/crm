@@ -51,7 +51,7 @@ public class InstanceSearchService {
 
         List<InstanceSort> sorts = request.sort() != null ? request.sort() : List.of();
         int page = request.page() != null ? request.page() : 0;
-        int size = request.size() != null ? request.size() : 20;
+        int size = eavQuerySupport.resolvePageSize(request.size());
 
         Map<String, Object> params = new LinkedHashMap<>();
         String whereExpression = searchQuerySupport.buildWhereExpression(request.criteria(), schema, propertiesByName, params);

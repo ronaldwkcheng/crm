@@ -88,6 +88,22 @@ class GraphQlApiTest {
     }
 
     @Test
+    void rejectsAPageSizeOverTheConfiguredMaximumOnBothSearchQueries() throws Exception {
+        String flatSearch = "query { searchInstances(schemaInternalName: \"customer\", size: 501) { totalElements } }";
+        graphQl(flatSearch, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("BAD_REQUEST")))
+                .andExpect(jsonPath("$.errors[0].message", org.hamcrest.Matchers.containsString("500")));
+
+        String criteriaSearch = "query { searchInstancesByCriteria(schemaInternalName: \"customer\", size: 501, criteria: { "
+                + "type: CONDITION, property: \"lastName\", comparisonOperator: IS_KNOWN }) { totalElements } }";
+        graphQl(criteriaSearch, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("BAD_REQUEST")))
+                .andExpect(jsonPath("$.errors[0].message", org.hamcrest.Matchers.containsString("500")));
+    }
+
+    @Test
     void searchesInstancesByAnAndOrNotCriteriaTreeAndAnAssociatedProperty() throws Exception {
         graphQl("mutation { createInstance(schemaInternalName: \"customer\", "
                         + "properties: {firstName: \"Ada\", lastName: \"Lovelace\", email: \"ada@example.com\"}) { id } }",

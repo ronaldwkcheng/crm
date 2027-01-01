@@ -44,7 +44,7 @@ public class InstanceQueryService {
         List<InstanceFilter> filters = request.filters() != null ? request.filters() : List.of();
         List<InstanceSort> sorts = request.sort() != null ? request.sort() : List.of();
         int page = request.page() != null ? request.page() : 0;
-        int size = request.size() != null ? request.size() : 20;
+        int size = querySupport.resolvePageSize(request.size());
 
         StringBuilder filterJoins = new StringBuilder();
         Map<String, Object> params = new LinkedHashMap<>();

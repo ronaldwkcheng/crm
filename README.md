@@ -147,7 +147,10 @@ com.ronald.crm
 
 All list endpoints are paginated (standard Spring `Pageable` query params: `page`, `size`,
 `sort`). Metadata resources are addressed by their immutable `internalName`; instances are
-addressed by numeric `id`.
+addressed by numeric `id`. The two instance endpoints whose `page`/`size` live in the request
+body instead of query params, `/query` and `/search`, cap `size` at `crm.search.max-page-size`
+(default `500`, in `application.properties`) — a request asking for more is a 400, since either
+could otherwise match and try to return thousands of instances in one page.
 
 Every **batch** endpoint takes a JSON array and returns a `BatchResult`, processing each
 item independently (HubSpot-style partial success — one bad item never fails the rest):
@@ -452,11 +455,13 @@ GraphQL equivalent of REST's `/search` — see below), `instanceReport` (group-b
 equivalent of `/reports`), `linkedInstances`.
 
 **`searchInstancesByCriteria`** mirrors REST's [`/search`](#instances): same criteria tree,
-same operators, same one-hop-forward dotted-path associated properties. GraphQL has no union
-*input* type, so the tree (`SearchCriteria`'s `CONDITION`/`GROUP` split in REST) is expressed
-as one flat recursive input, `SearchCriteriaInput`, discriminated by `type`, with a
-`CONDITION` node's fields (`property`, `comparisonOperator`, `value`) and a `GROUP` node's
-fields (`logicalOperator`, `children`) both declared but only one set populated per node —
+same operators, same one-hop-forward dotted-path associated properties, same
+`crm.search.max-page-size` cap on `size` (also shared with `searchInstances`, since both go
+through the same `InstanceEavQuerySupport.resolvePageSize`). GraphQL has no union *input*
+type, so the tree (`SearchCriteria`'s `CONDITION`/`GROUP` split in REST) is expressed as one
+flat recursive input, `SearchCriteriaInput`, discriminated by `type`, with a `CONDITION`
+node's fields (`property`, `comparisonOperator`, `value`) and a `GROUP` node's fields
+(`logicalOperator`, `children`) both declared but only one set populated per node —
 `InstanceGraphQlController` converts it to the real `SearchCriteria` tree before delegating to
 the same `InstanceSearchService` REST uses, rejecting a node missing the fields its `type`
 needs as a `ValidationException` (`BAD_REQUEST`):
