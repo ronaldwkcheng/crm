@@ -5,12 +5,14 @@ import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.service.WebhookService;
 import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
 import com.ronald.crm.webhook.web.dto.WebhookResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.MutationMapping;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
 import org.springframework.stereotype.Controller;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * No updateWebhook mutation: every {@code Webhook} field is immutable after creation (see REST's
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Controller;
  * REST.
  */
 @Controller
+@Validated
 @RequiredArgsConstructor
 public class WebhookGraphQlController {
 
@@ -35,7 +38,7 @@ public class WebhookGraphQlController {
     }
 
     @MutationMapping
-    public WebhookResponse createWebhook(@Argument WebhookCreateRequest input) {
+    public WebhookResponse createWebhook(@Argument @Valid WebhookCreateRequest input) {
         return webhookService.create(input);
     }
 

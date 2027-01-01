@@ -4,13 +4,16 @@ import com.ronald.crm.metadata.service.SchemaPropertyService;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyResponse;
 import com.ronald.crm.metadata.web.dto.SchemaPropertyUpdateRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.MutationMapping;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
 import org.springframework.stereotype.Controller;
+import org.springframework.validation.annotation.Validated;
 
 @Controller
+@Validated
 @RequiredArgsConstructor
 public class SchemaPropertyGraphQlController {
 
@@ -22,13 +25,13 @@ public class SchemaPropertyGraphQlController {
     }
 
     @MutationMapping
-    public SchemaPropertyResponse createProperty(@Argument String schemaInternalName, @Argument SchemaPropertyCreateRequest input) {
+    public SchemaPropertyResponse createProperty(@Argument String schemaInternalName, @Argument @Valid SchemaPropertyCreateRequest input) {
         return schemaPropertyService.create(schemaInternalName, input);
     }
 
     @MutationMapping
     public SchemaPropertyResponse updateProperty(@Argument String schemaInternalName, @Argument String internalName,
-                                                  @Argument SchemaPropertyUpdateRequest input) {
+                                                  @Argument @Valid SchemaPropertyUpdateRequest input) {
         return schemaPropertyService.update(schemaInternalName, internalName, input);
     }
 

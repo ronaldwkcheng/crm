@@ -440,6 +440,19 @@ match an existing REST request record (e.g. `SchemaDefinitionInput` ~ `SchemaDef
 Spring binds the GraphQL argument straight onto that same Java record — there's no parallel
 set of GraphQL-only request classes to maintain.
 
+That same record also carries Jakarta Bean Validation annotations (`@NotBlank`, `@Pattern`,
+etc.), which Spring MVC's `@Valid @RequestBody` enforces automatically on the REST side —
+Spring for GraphQL does not do this for `@Argument`-bound records on its own. Every GraphQL
+controller whose mutation binds one of these constrained create/update records is annotated
+`@Validated`, with `@Valid` on that specific argument, so the same bean-validation constraints
+(not just the business-rule ones each service's own validator checks) apply on both
+transports — a `ConstraintViolationException` from that maps to `BAD_REQUEST` the same way a
+`ValidationException` does (see Errors, below). This mirrors REST's own create/update
+endpoints one for one; REST's `/query`, `/reports` and every `batch/*` endpoint don't apply
+`@Valid` to their bodies either, so GraphQL's equivalents (`searchInstances`,
+`instanceReport`; there's no GraphQL `batch/*`) intentionally don't either — the goal is
+parity with REST as it actually behaves, not stricter-than-REST validation.
+
 **Custom scalars** (GraphQL has no built-in equivalents):
 
 | Scalar | Maps to | Used for |

@@ -41,6 +41,26 @@ class GraphQlApiTest {
     }
 
     @Test
+    void rejectsBeanValidationViolationsOnCreateMutationsAcrossControllers() throws Exception {
+        // internalName's @Pattern: REST's POST /api/metadata/schemas rejects this with 400; GraphQL's
+        // createSchema must reject it the same way, not silently accept it (the gap this test guards).
+        graphQl("mutation { createSchema(input: {displayName: \"X\", internalName: \"1 bad name!\"}) { id } }", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("BAD_REQUEST")))
+                .andExpect(jsonPath("$.errors[0].extensions.details[0]", org.hamcrest.Matchers.containsString("internalName")));
+
+        // WebhookCreateRequest.url's @Pattern, mirroring WebhookControllerTest#rejectsNonHttpUrl.
+        graphQl("mutation { createWebhook(input: {eventType: INSTANCE_DELETED, url: \"not-a-url\"}) { id } }", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("BAD_REQUEST")));
+
+        // EnumTypeCreateRequest.displayName's @NotBlank.
+        graphQl("mutation { createEnumType(input: {displayName: \"\", internalName: \"gqlValidationGapEnum\"}) { id } }", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("BAD_REQUEST")));
+    }
+
+    @Test
     void queriesSeededCustomerSchemaWithProperties() throws Exception {
         graphQl("query { schema(internalName: \"customer\") { internalName properties { internalName propertyType } } }", null)
                 .andExpect(status().isOk())
