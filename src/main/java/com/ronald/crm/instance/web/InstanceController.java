@@ -4,6 +4,7 @@ import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
 import com.ronald.crm.instance.service.InstanceQueryService;
 import com.ronald.crm.instance.service.InstanceReportingService;
+import com.ronald.crm.instance.service.InstanceSearchService;
 import com.ronald.crm.instance.service.InstanceService;
 import com.ronald.crm.instance.web.dto.InstanceBatchUpdateItem;
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
@@ -11,6 +12,7 @@ import com.ronald.crm.instance.web.dto.InstanceQueryRequest;
 import com.ronald.crm.instance.web.dto.InstanceReportRequest;
 import com.ronald.crm.instance.web.dto.InstanceReportRow;
 import com.ronald.crm.instance.web.dto.InstanceResponse;
+import com.ronald.crm.instance.web.dto.InstanceSearchRequest;
 import com.ronald.crm.instance.web.dto.InstanceUpdateRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.Validator;
@@ -38,6 +40,7 @@ public class InstanceController {
 
     private final InstanceService instanceService;
     private final InstanceQueryService instanceQueryService;
+    private final InstanceSearchService instanceSearchService;
     private final InstanceReportingService instanceReportingService;
     private final PlatformTransactionManager transactionManager;
     private final Validator validator;
@@ -96,6 +99,12 @@ public class InstanceController {
     @PostMapping("/query")
     public Page<InstanceResponse> query(@PathVariable String schemaInternalName, @RequestBody InstanceQueryRequest request) {
         return instanceQueryService.query(schemaInternalName, request);
+    }
+
+    @PostMapping("/search")
+    public Page<InstanceResponse> search(@PathVariable String schemaInternalName,
+                                          @Valid @RequestBody InstanceSearchRequest request) {
+        return instanceSearchService.search(schemaInternalName, request);
     }
 
     @PostMapping("/reports")

@@ -16,7 +16,7 @@
                 "tags": [
                     "schema-property-controller"
                 ],
-                "operationId": "get_1",
+                "operationId": "get",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -52,7 +52,7 @@
                 "tags": [
                     "schema-property-controller"
                 ],
-                "operationId": "update_1",
+                "operationId": "update",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -98,7 +98,7 @@
                 "tags": [
                     "schema-property-controller"
                 ],
-                "operationId": "delete_1",
+                "operationId": "delete",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -129,7 +129,7 @@
                 "tags": [
                     "schema-definition-controller"
                 ],
-                "operationId": "get_2",
+                "operationId": "get_1",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -157,7 +157,7 @@
                 "tags": [
                     "schema-definition-controller"
                 ],
-                "operationId": "update_2",
+                "operationId": "update_1",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -195,7 +195,7 @@
                 "tags": [
                     "schema-definition-controller"
                 ],
-                "operationId": "delete_2",
+                "operationId": "delete_1",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -227,7 +227,7 @@
                 "tags": [
                     "enum-type-controller"
                 ],
-                "operationId": "get_3",
+                "operationId": "get_2",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -255,7 +255,7 @@
                 "tags": [
                     "enum-type-controller"
                 ],
-                "operationId": "update_3",
+                "operationId": "update_2",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -293,7 +293,7 @@
                 "tags": [
                     "enum-type-controller"
                 ],
-                "operationId": "delete_3",
+                "operationId": "delete_2",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -316,7 +316,7 @@
                 "tags": [
                     "enum-value-controller"
                 ],
-                "operationId": "update_4",
+                "operationId": "update_3",
                 "parameters": [
                     {
                         "name": "enumTypeInternalName",
@@ -362,7 +362,7 @@
                 "tags": [
                     "enum-value-controller"
                 ],
-                "operationId": "delete_4",
+                "operationId": "delete_3",
                 "parameters": [
                     {
                         "name": "enumTypeInternalName",
@@ -393,7 +393,7 @@
                 "tags": [
                     "schema-association-controller"
                 ],
-                "operationId": "get_4",
+                "operationId": "get_3",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -421,7 +421,7 @@
                 "tags": [
                     "schema-association-controller"
                 ],
-                "operationId": "update_5",
+                "operationId": "update_4",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -459,7 +459,7 @@
                 "tags": [
                     "schema-association-controller"
                 ],
-                "operationId": "delete_5",
+                "operationId": "delete_4",
                 "parameters": [
                     {
                         "name": "internalName",
@@ -491,7 +491,7 @@
                 "tags": [
                     "instance-controller"
                 ],
-                "operationId": "get_5",
+                "operationId": "get_4",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -528,7 +528,7 @@
                 "tags": [
                     "instance-controller"
                 ],
-                "operationId": "update_6",
+                "operationId": "update_5",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -575,7 +575,7 @@
                 "tags": [
                     "instance-controller"
                 ],
-                "operationId": "delete_6",
+                "operationId": "delete_5",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -616,7 +616,7 @@
                 "tags": [
                     "webhook-controller"
                 ],
-                "operationId": "list_1",
+                "operationId": "list",
                 "parameters": [
                     {
                         "name": "eventType",
@@ -666,7 +666,7 @@
                 "tags": [
                     "webhook-controller"
                 ],
-                "operationId": "create_1",
+                "operationId": "create",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -696,7 +696,7 @@
                 "tags": [
                     "schema-definition-controller"
                 ],
-                "operationId": "list_2",
+                "operationId": "list_1",
                 "parameters": [
                     {
                         "name": "pageable",
@@ -724,7 +724,7 @@
                 "tags": [
                     "schema-definition-controller"
                 ],
-                "operationId": "create_2",
+                "operationId": "create_1",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -754,7 +754,7 @@
                 "tags": [
                     "schema-property-controller"
                 ],
-                "operationId": "list_3",
+                "operationId": "list_2",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -785,7 +785,7 @@
                 "tags": [
                     "schema-property-controller"
                 ],
-                "operationId": "create_3",
+                "operationId": "create_2",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -1053,7 +1053,7 @@
                 "tags": [
                     "enum-type-controller"
                 ],
-                "operationId": "list_4",
+                "operationId": "list_3",
                 "parameters": [
                     {
                         "name": "pageable",
@@ -1081,7 +1081,7 @@
                 "tags": [
                     "enum-type-controller"
                 ],
-                "operationId": "create_4",
+                "operationId": "create_3",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -1111,7 +1111,7 @@
                 "tags": [
                     "enum-value-controller"
                 ],
-                "operationId": "list_5",
+                "operationId": "list_4",
                 "parameters": [
                     {
                         "name": "enumTypeInternalName",
@@ -1142,7 +1142,7 @@
                 "tags": [
                     "enum-value-controller"
                 ],
-                "operationId": "create_5",
+                "operationId": "create_4",
                 "parameters": [
                     {
                         "name": "enumTypeInternalName",
@@ -1410,7 +1410,7 @@
                 "tags": [
                     "schema-association-controller"
                 ],
-                "operationId": "list_6",
+                "operationId": "list_5",
                 "parameters": [
                     {
                         "name": "pageable",
@@ -1438,7 +1438,7 @@
                 "tags": [
                     "schema-association-controller"
                 ],
-                "operationId": "create_6",
+                "operationId": "create_5",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -1567,7 +1567,7 @@
                 "tags": [
                     "instance-controller"
                 ],
-                "operationId": "list_7",
+                "operationId": "list_6",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -1603,7 +1603,7 @@
                 "tags": [
                     "instance-controller"
                 ],
-                "operationId": "create_7",
+                "operationId": "create_6",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -1643,7 +1643,7 @@
                 "tags": [
                     "instance-association-controller"
                 ],
-                "operationId": "list_8",
+                "operationId": "list_7",
                 "parameters": [
                     {
                         "name": "schemaInternalName",
@@ -1911,6 +1911,46 @@
                 }
             }
         },
+        "/api/data/{schemaInternalName}/instances/search": {
+            "post": {
+                "tags": [
+                    "instance-controller"
+                ],
+                "operationId": "search",
+                "parameters": [
+                    {
+                        "name": "schemaInternalName",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/InstanceSearchRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PageInstanceResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/data/{schemaInternalName}/instances/reports": {
             "post": {
                 "tags": [
@@ -2129,7 +2169,7 @@
                 "tags": [
                     "webhook-controller"
                 ],
-                "operationId": "get_6",
+                "operationId": "get_5",
                 "parameters": [
                     {
                         "name": "id",
@@ -2158,7 +2198,7 @@
                 "tags": [
                     "webhook-controller"
                 ],
-                "operationId": "delete_7",
+                "operationId": "delete_6",
                 "parameters": [
                     {
                         "name": "id",
@@ -2903,7 +2943,8 @@
                     }
                 },
                 "required": [
-                    "internalName"
+                    "internalName",
+                    "request"
                 ]
             },
             "BatchItemResultSchemaPropertyResponse": {
@@ -2990,7 +3031,8 @@
                     }
                 },
                 "required": [
-                    "internalName"
+                    "internalName",
+                    "request"
                 ]
             },
             "BatchItemResultSchemaDefinitionResponse": {
@@ -3087,7 +3129,8 @@
                     }
                 },
                 "required": [
-                    "itemValue"
+                    "itemValue",
+                    "request"
                 ]
             },
             "BatchItemResultEnumValueResponse": {
@@ -3139,7 +3182,8 @@
                     }
                 },
                 "required": [
-                    "internalName"
+                    "internalName",
+                    "request"
                 ]
             },
             "BatchItemResultEnumTypeResponse": {
@@ -3245,7 +3289,8 @@
                     }
                 },
                 "required": [
-                    "internalName"
+                    "internalName",
+                    "request"
                 ]
             },
             "BatchItemResultSchemaAssociationResponse": {
@@ -3308,6 +3353,231 @@
                 "required": [
                     "targetInstanceId"
                 ]
+            },
+            "CompositeCondition": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/SearchCriteria"
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "operator": {
+                                "type": "string",
+                                "enum": [
+                                    "AND",
+                                    "OR",
+                                    "NOT"
+                                ]
+                            },
+                            "children": {
+                                "type": "array",
+                                "items": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/CompositeCondition"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PropertyCondition"
+                                        }
+                                    ]
+                                },
+                                "minItems": 1
+                            }
+                        }
+                    }
+                ],
+                "required": [
+                    "children",
+                    "operator"
+                ]
+            },
+            "InstanceSearchRequest": {
+                "type": "object",
+                "properties": {
+                    "criteria": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/CompositeCondition"
+                            },
+                            {
+                                "$ref": "#/components/schemas/PropertyCondition"
+                            }
+                        ]
+                    },
+                    "sort": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/InstanceSort"
+                        }
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                },
+                "required": [
+                    "criteria"
+                ]
+            },
+            "InstanceSort": {
+                "type": "object",
+                "properties": {
+                    "property": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "direction": {
+                        "type": "string",
+                        "enum": [
+                            "ASC",
+                            "DESC"
+                        ]
+                    }
+                },
+                "required": [
+                    "direction",
+                    "property"
+                ]
+            },
+            "PropertyCondition": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/SearchCriteria"
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "property": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "operator": {
+                                "type": "string",
+                                "enum": [
+                                    "EQ",
+                                    "NEQ",
+                                    "GT",
+                                    "GTE",
+                                    "LT",
+                                    "LTE",
+                                    "CONTAINS",
+                                    "NOT_CONTAINS",
+                                    "IS_KNOWN",
+                                    "IS_NOT_KNOWN"
+                                ]
+                            },
+                            "value": {}
+                        }
+                    }
+                ],
+                "required": [
+                    "operator",
+                    "property"
+                ]
+            },
+            "SearchCriteria": {
+                "discriminator": {
+                    "propertyName": "type"
+                },
+                "properties": {
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type"
+                ]
+            },
+            "PageInstanceResponse": {
+                "type": "object",
+                "properties": {
+                    "totalPages": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "totalElements": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "content": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/InstanceResponse"
+                        }
+                    },
+                    "number": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sort": {
+                        "$ref": "#/components/schemas/SortObject"
+                    },
+                    "pageable": {
+                        "$ref": "#/components/schemas/PageableObject"
+                    },
+                    "numberOfElements": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "first": {
+                        "type": "boolean"
+                    },
+                    "last": {
+                        "type": "boolean"
+                    },
+                    "empty": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "PageableObject": {
+                "type": "object",
+                "properties": {
+                    "offset": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "paged": {
+                        "type": "boolean"
+                    },
+                    "pageNumber": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "pageSize": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sort": {
+                        "$ref": "#/components/schemas/SortObject"
+                    },
+                    "unpaged": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "SortObject": {
+                "type": "object",
+                "properties": {
+                    "empty": {
+                        "type": "boolean"
+                    },
+                    "sorted": {
+                        "type": "boolean"
+                    },
+                    "unsorted": {
+                        "type": "boolean"
+                    }
+                }
             },
             "InstanceFilter": {
                 "type": "object",
@@ -3399,112 +3669,6 @@
                     }
                 }
             },
-            "InstanceSort": {
-                "type": "object",
-                "properties": {
-                    "property": {
-                        "type": "string",
-                        "minLength": 1
-                    },
-                    "direction": {
-                        "type": "string",
-                        "enum": [
-                            "ASC",
-                            "DESC"
-                        ]
-                    }
-                },
-                "required": [
-                    "direction",
-                    "property"
-                ]
-            },
-            "PageInstanceResponse": {
-                "type": "object",
-                "properties": {
-                    "totalPages": {
-                        "type": "integer",
-                        "format": "int32"
-                    },
-                    "totalElements": {
-                        "type": "integer",
-                        "format": "int64"
-                    },
-                    "size": {
-                        "type": "integer",
-                        "format": "int32"
-                    },
-                    "content": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/InstanceResponse"
-                        }
-                    },
-                    "number": {
-                        "type": "integer",
-                        "format": "int32"
-                    },
-                    "sort": {
-                        "$ref": "#/components/schemas/SortObject"
-                    },
-                    "pageable": {
-                        "$ref": "#/components/schemas/PageableObject"
-                    },
-                    "numberOfElements": {
-                        "type": "integer",
-                        "format": "int32"
-                    },
-                    "first": {
-                        "type": "boolean"
-                    },
-                    "last": {
-                        "type": "boolean"
-                    },
-                    "empty": {
-                        "type": "boolean"
-                    }
-                }
-            },
-            "PageableObject": {
-                "type": "object",
-                "properties": {
-                    "offset": {
-                        "type": "integer",
-                        "format": "int64"
-                    },
-                    "paged": {
-                        "type": "boolean"
-                    },
-                    "pageNumber": {
-                        "type": "integer",
-                        "format": "int32"
-                    },
-                    "pageSize": {
-                        "type": "integer",
-                        "format": "int32"
-                    },
-                    "sort": {
-                        "$ref": "#/components/schemas/SortObject"
-                    },
-                    "unpaged": {
-                        "type": "boolean"
-                    }
-                }
-            },
-            "SortObject": {
-                "type": "object",
-                "properties": {
-                    "empty": {
-                        "type": "boolean"
-                    },
-                    "sorted": {
-                        "type": "boolean"
-                    },
-                    "unsorted": {
-                        "type": "boolean"
-                    }
-                }
-            },
             "InstanceBatchUpdateItem": {
                 "type": "object",
                 "properties": {
@@ -3517,7 +3681,8 @@
                     }
                 },
                 "required": [
-                    "id"
+                    "id",
+                    "request"
                 ]
             },
             "BatchItemResultInstanceResponse": {
