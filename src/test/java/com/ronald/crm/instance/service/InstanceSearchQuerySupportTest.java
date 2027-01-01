@@ -81,7 +81,7 @@ class InstanceSearchQuerySupportTest {
 
     private long countMatching(SearchCriteria criteria) {
         Map<String, Object> params = new LinkedHashMap<>();
-        String whereExpression = searchQuerySupport.buildWhereExpression(criteria, propertiesByName, params);
+        String whereExpression = searchQuerySupport.buildWhereExpression(criteria, schema, propertiesByName, params);
 
         String jpql = "SELECT i FROM SchemaInstance i WHERE i.schemaDefinition.id = :schemaId AND " + whereExpression;
         var query = entityManager.createQuery(jpql, SchemaInstance.class);
