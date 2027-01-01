@@ -1,7 +1,9 @@
 package com.ronald.crm.instance.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ronald.crm.common.exception.ValidationException;
 import com.ronald.crm.instance.web.dto.AggregateFunction;
 import com.ronald.crm.instance.web.dto.FilterOperator;
 import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
@@ -104,6 +106,16 @@ class InstanceQueryServiceTest {
         Page<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
 
         assertThat(page.getTotalElements()).isEqualTo(2);
+    }
+
+    @Test
+    void rejectsAPageSizeOverTheConfiguredMaximum() {
+        InstanceQueryRequest request = new InstanceQueryRequest(null, null, 0, 501);
+
+        assertThatThrownBy(() -> instanceQueryService.query(SCHEMA, request))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("501")
+                .hasMessageContaining("500");
     }
 
     @Test

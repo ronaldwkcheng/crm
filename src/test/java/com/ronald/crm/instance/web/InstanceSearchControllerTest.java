@@ -107,6 +107,20 @@ class InstanceSearchControllerTest {
     }
 
     @Test
+    void rejectsAPageSizeOverTheConfiguredMaximum() throws Exception {
+        SchemaDefinition schema = saveSchema("search_ctrl_max_page_size_test");
+        SchemaProperty status = saveProperty(schema, "status", PropertyType.STRING);
+
+        InstanceSearchRequest request = new InstanceSearchRequest(
+                new PropertyCondition("status", SearchOperator.IS_KNOWN, null), null, 0, 501);
+
+        mockMvc.perform(post("/api/data/" + schema.getInternalName() + "/instances/search").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", org.hamcrest.Matchers.containsString("500")));
+    }
+
+    @Test
     void searchesByAnAssociatedPropertyViaDottedPath() throws Exception {
         String associationName = "searchCtrlOrders";
         SchemaDefinition customerSchema = saveSchema("search_ctrl_customer_test");

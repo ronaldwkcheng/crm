@@ -6,7 +6,7 @@ import com.ronald.crm.instance.web.dto.InstanceFilter;
 import com.ronald.crm.metadata.domain.SchemaProperty;
 import java.util.List;
 import java.util.Map;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,7 +18,6 @@ import org.springframework.stereotype.Component;
  * the raw text column, regardless of type, since a LIKE match only makes sense on text.
  */
 @Component
-@RequiredArgsConstructor
 public class InstanceEavQuerySupport {
 
     private static final Map<FilterOperator, String> SQL_OPERATORS = Map.of(
@@ -29,7 +28,30 @@ public class InstanceEavQuerySupport {
             FilterOperator.LT, "<",
             FilterOperator.LTE, "<=");
 
+    private static final int DEFAULT_PAGE_SIZE = 20;
+
     private final PropertyValueCodec codec;
+    private final int maxPageSize;
+
+    public InstanceEavQuerySupport(PropertyValueCodec codec,
+                                    @Value("${crm.search.max-page-size:500}") int maxPageSize) {
+        this.codec = codec;
+        this.maxPageSize = maxPageSize;
+    }
+
+    /**
+     * Resolves a request's page size, defaulting it when absent, and rejects one over
+     * {@code crm.search.max-page-size} — without a cap, an unbounded filter/criteria match
+     * (thousands of instances) could be requested back in a single page.
+     */
+    public int resolvePageSize(Integer requestedSize) {
+        int size = requestedSize != null ? requestedSize : DEFAULT_PAGE_SIZE;
+        if (size > maxPageSize) {
+            throw new ValidationException(
+                    "Requested page size " + size + " exceeds the maximum allowed size of " + maxPageSize);
+        }
+        return size;
+    }
 
     public SchemaProperty requireProperty(Map<String, SchemaProperty> propertiesByName, String name) {
         SchemaProperty property = propertiesByName.get(name);
