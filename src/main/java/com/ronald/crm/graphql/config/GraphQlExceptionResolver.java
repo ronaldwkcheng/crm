@@ -7,6 +7,8 @@ import com.ronald.crm.common.exception.ValidationException;
 import graphql.GraphQLError;
 import graphql.GraphqlErrorBuilder;
 import graphql.schema.DataFetchingEnvironment;
+import jakarta.validation.ConstraintViolationException;
+import java.util.Comparator;
 import java.util.Map;
 import org.springframework.graphql.execution.DataFetcherExceptionResolverAdapter;
 import org.springframework.graphql.execution.ErrorType;
@@ -37,6 +39,16 @@ public class GraphQlExceptionResolver extends DataFetcherExceptionResolverAdapte
         }
         if (ex instanceof ValidationException validationEx) {
             return error(environment, ErrorType.BAD_REQUEST, ex.getMessage(), Map.of("details", validationEx.getDetails()));
+        }
+        // Thrown by the MethodValidationInterceptor that @Validated installs on the GraphQL controllers:
+        // the same Jakarta Bean Validation annotations (@NotBlank, @Pattern, ...) on a create/update
+        // request record that Spring MVC's @Valid @RequestBody enforces on the REST side.
+        if (ex instanceof ConstraintViolationException constraintEx) {
+            var details = constraintEx.getConstraintViolations().stream()
+                    .map(v -> v.getPropertyPath() + ": " + v.getMessage())
+                    .sorted(Comparator.naturalOrder())
+                    .toList();
+            return error(environment, ErrorType.BAD_REQUEST, "Validation failed", Map.of("details", details));
         }
         if (ex instanceof IllegalArgumentException) {
             return error(environment, ErrorType.BAD_REQUEST, ex.getMessage(), Map.of());
