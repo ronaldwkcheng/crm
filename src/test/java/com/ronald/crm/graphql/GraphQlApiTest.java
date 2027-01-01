@@ -169,6 +169,44 @@ class GraphQlApiTest {
     }
 
     @Test
+    void registersAWebhookAndReturnsItOnGetAndListThenDeletesIt() throws Exception {
+        String createMutation = "mutation { createWebhook(input: {eventType: INSTANCE_CREATED, "
+                + "url: \"https://example.com/hooks/graphql-instance-created\", schemaInternalName: \"customer\"}) "
+                + "{ id eventType url schemaInternalName } }";
+        String createResponse = graphQl(createMutation, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.createWebhook.eventType", is("INSTANCE_CREATED")))
+                .andExpect(jsonPath("$.data.createWebhook.schemaInternalName", is("customer")))
+                .andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(createResponse, "$.data.createWebhook.id").toString();
+
+        graphQl("query($id: ID!) { webhook(id: $id) { id url } }", Map.of("id", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.webhook.url", is("https://example.com/hooks/graphql-instance-created")));
+
+        graphQl("query { webhooks(schemaInternalName: \"customer\") { totalElements content { id } } }", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.webhooks.totalElements", is(1)));
+
+        graphQl("mutation($id: ID!) { deleteWebhook(id: $id) }", Map.of("id", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deleteWebhook", is(true)));
+        graphQl("query($id: ID!) { webhook(id: $id) { id } }", Map.of("id", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("NOT_FOUND")));
+    }
+
+    @Test
+    void rejectsDuplicateWebhookRegistrationAsAConflictError() throws Exception {
+        String create = "mutation { createWebhook(input: {eventType: PROPERTY_VALUE_CHANGED, "
+                + "url: \"https://example.com/hooks/graphql-dup\"}) { id } }";
+        graphQl(create, null).andExpect(status().isOk());
+        graphQl(create, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("CONFLICT")));
+    }
+
+    @Test
     void linksInstancesAndPaginatesLinkedInstancesQuery() throws Exception {
         graphQl("mutation { createSchema(input: {displayName: \"Note\", internalName: \"note_graphql_assoc_test\"}) { id } }", null)
                 .andExpect(status().isOk());

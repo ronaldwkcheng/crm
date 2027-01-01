@@ -452,7 +452,8 @@ set of GraphQL-only request classes to maintain.
 `associations`, `instance`, `instances`, `searchInstances` (filter + sort, the GraphQL
 equivalent of REST's `/query`), `searchInstancesByCriteria` (AND/OR/NOT criteria tree, the
 GraphQL equivalent of REST's `/search` — see below), `instanceReport` (group-by + aggregate,
-equivalent of `/reports`), `linkedInstances`.
+equivalent of `/reports`), `linkedInstances`, `webhook`, `webhooks` (filter by `eventType`
+and/or `schemaInternalName`, paginated, same as REST's `GET /api/webhooks`).
 
 **`searchInstancesByCriteria`** mirrors REST's [`/search`](#instances): same criteria tree,
 same operators, same one-hop-forward dotted-path associated properties, same
@@ -483,21 +484,24 @@ query {
 ```
 
 **Mutations**: `create`/`update`/`delete` for `Schema`, `Property`, `EnumType`, `EnumValue`
-and `Association`, plus `createInstance`/`updateInstance`/`deleteInstance` and
-`linkInstances`/`unlinkInstances`. There is no GraphQL equivalent of REST's `batch/*`
-endpoints — those remain REST-only; GraphQL already lets a client batch independent
-mutations into one request via aliases.
+and `Association`, plus `createInstance`/`updateInstance`/`deleteInstance`,
+`linkInstances`/`unlinkInstances`, and `createWebhook`/`deleteWebhook`. There is no GraphQL
+equivalent of REST's `batch/*` endpoints — those remain REST-only; GraphQL already lets a
+client batch independent mutations into one request via aliases.
 
 A [`CALCULATED` property](#calculated-properties)'s `resultType`/`formulaExpression`/
 `formulaDependencies` are first-class fields on the same `Property` query type and
 create/update input types REST uses — full parity there, same validation, same
 `FormulaEvaluationService` underneath.
 
-[Webhooks](#webhooks) are **REST-only**: they don't appear in `schema.graphqls`, so
-`/api/webhooks` has no GraphQL equivalent. Once registered, though, a webhook still fires on
-instance data created, updated or deleted through a GraphQL mutation exactly as it would through
-REST, since it sits downstream of the same instance-layer domain events, published once per write
-regardless of which transport made it.
+[Webhooks](#webhooks) have full parity with REST except for one thing: there is no
+`updateWebhook` mutation, because there's no REST `PUT /api/webhooks/{id}` either — every
+`Webhook` field is immutable after creation on both transports, so changing a registration
+means deleting it and creating a new one. A webhook still fires on instance data created,
+updated or deleted through a GraphQL mutation exactly as it would through REST, since it sits
+downstream of the same instance-layer domain events, published once per write regardless of
+which transport made it — that part was always true, registration/lookup/removal are what
+this adds.
 
 Example — create a Customer instance, then query it back:
 

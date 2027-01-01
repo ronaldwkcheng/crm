@@ -38,6 +38,9 @@ type Query {
         page: Int = 0
         size: Int = 20
     ): InstancePage!
+
+    webhook(id: ID!): Webhook
+    webhooks(eventType: WebhookEventType, schemaInternalName: String, page: Int = 0, size: Int = 20): WebhookPage!
 }
 
 type Mutation {
@@ -67,6 +70,11 @@ type Mutation {
 
     linkInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!, targetInstanceId: ID!, direction: AssociationDirection): Boolean!
     unlinkInstances(schemaInternalName: String!, id: ID!, associationInternalName: String!, targetInstanceId: ID!, direction: AssociationDirection): Boolean!
+
+    # No updateWebhook: every Webhook field is immutable after creation (see Webhook, REST side), so
+    # changing a registration means deleting it and creating a new one, on both transports alike.
+    createWebhook(input: WebhookCreateInput!): Webhook!
+    deleteWebhook(id: ID!): Boolean!
 }
 
 type SchemaDefinition {
@@ -228,6 +236,39 @@ type InstancePage {
 type InstanceReportRow {
     groupValue: JSON
     aggregateValue: JSON
+}
+
+type Webhook {
+    id: ID!
+    eventType: WebhookEventType!
+    url: String!
+    # null means subscribed to eventType for every schema; set, it's scoped to just that one.
+    schemaInternalName: String
+    createdDate: DateTime!
+    lastUpdatedDate: DateTime!
+    version: Long!
+}
+
+type WebhookPage {
+    content: [Webhook!]!
+    totalElements: Long!
+    totalPages: Int!
+    number: Int!
+    size: Int!
+}
+
+enum WebhookEventType {
+    INSTANCE_CREATED
+    INSTANCE_UPDATED
+    INSTANCE_DELETED
+    PROPERTY_VALUE_CHANGED
+}
+
+input WebhookCreateInput {
+    eventType: WebhookEventType!
+    url: String!
+    # Omit to subscribe to this event for every schema; set to scope delivery to one schema only.
+    schemaInternalName: String
 }
 
 input SchemaDefinitionInput {
