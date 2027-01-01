@@ -21,7 +21,7 @@ class SearchCriteriaSerializationTest {
 
     @Test
     void roundTripsAPropertyConditionOnTheInstanceItself() {
-        SearchCriteria criteria = new PropertyCondition(null, null, "email", SearchOperator.EQ, "jane@example.com");
+        SearchCriteria criteria = new PropertyCondition("email", SearchOperator.EQ, "jane@example.com");
 
         String json = objectMapper.writeValueAsString(criteria);
         SearchCriteria back = objectMapper.readValue(json, SearchCriteria.class);
@@ -30,9 +30,8 @@ class SearchCriteriaSerializationTest {
     }
 
     @Test
-    void roundTripsAnAssociatedPropertyCondition() {
-        SearchCriteria criteria =
-                new PropertyCondition("orders", AssociationDirection.FORWARD, "total", SearchOperator.GT, "100");
+    void roundTripsAnAssociatedPropertyConditionViaDottedPath() {
+        SearchCriteria criteria = new PropertyCondition("order.total", SearchOperator.GT, "100");
 
         String json = objectMapper.writeValueAsString(criteria);
         SearchCriteria back = objectMapper.readValue(json, SearchCriteria.class);
@@ -42,7 +41,7 @@ class SearchCriteriaSerializationTest {
 
     @Test
     void roundTripsAConditionWithNoValue() {
-        SearchCriteria criteria = new PropertyCondition(null, null, "middleName", SearchOperator.IS_NOT_KNOWN, null);
+        SearchCriteria criteria = new PropertyCondition("middleName", SearchOperator.IS_NOT_KNOWN, null);
 
         String json = objectMapper.writeValueAsString(criteria);
         SearchCriteria back = objectMapper.readValue(json, SearchCriteria.class);
@@ -53,12 +52,11 @@ class SearchCriteriaSerializationTest {
     @Test
     void roundTripsANestedAndOrNotTree() {
         SearchCriteria criteria = new CompositeCondition(LogicalOperator.AND, List.of(
-                new PropertyCondition(null, null, "status", SearchOperator.EQ, "ACTIVE"),
+                new PropertyCondition("status", SearchOperator.EQ, "ACTIVE"),
                 new CompositeCondition(LogicalOperator.NOT, List.of(
                         new CompositeCondition(LogicalOperator.OR, List.of(
-                                new PropertyCondition(null, null, "region", SearchOperator.EQ, "EU"),
-                                new PropertyCondition("orders", AssociationDirection.FORWARD, "total",
-                                        SearchOperator.GTE, "1000")))))));
+                                new PropertyCondition("region", SearchOperator.EQ, "EU"),
+                                new PropertyCondition("order.total", SearchOperator.GTE, "1000")))))));
 
         String json = objectMapper.writeValueAsString(criteria);
         SearchCriteria back = objectMapper.readValue(json, SearchCriteria.class);
@@ -69,7 +67,7 @@ class SearchCriteriaSerializationTest {
     @Test
     void roundTripsThroughInstanceSearchRequest() {
         InstanceSearchRequest request = new InstanceSearchRequest(
-                new PropertyCondition(null, null, "email", SearchOperator.CONTAINS, "example.com"),
+                new PropertyCondition("email", SearchOperator.CONTAINS, "example.com"),
                 List.of(new InstanceSort("lastName", SortDirection.ASC)),
                 0,
                 20);
