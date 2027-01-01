@@ -276,6 +276,7 @@ a single value.
 | POST | `/batch/update` | `{id, request}[]` | |
 | POST | `/batch/delete` | `number[]` (ids) | |
 | POST | `/query` | `InstanceQueryRequest` | filter + sort + page over any property (see below) |
+| POST | `/search` | `InstanceSearchRequest` | AND/OR/NOT criteria tree, over any property and one-hop associated properties (see below) |
 | POST | `/reports` | `InstanceReportRequest` | group-by + aggregate over any property (see below) |
 
 **`/query`** request shape:
@@ -290,6 +291,84 @@ a single value.
 ```
 
 `operator` is one of `EQ, NEQ, GT, GTE, LT, LTE, CONTAINS` (`CONTAINS` does a `LIKE` match).
+
+**`/search`** is a richer alternative to `/query`: its `criteria` is a tree, so `AND`/`OR`/`NOT`
+nest arbitrarily rather than being limited to one flat `AND` list, and a condition can also reach
+one property on an *associated* instance instead of only the instance's own.
+
+```json
+{
+  "criteria": { ... },
+  "sort": [{ "property": "lastName", "direction": "ASC" }],
+  "page": 0,
+  "size": 20
+}
+```
+
+`criteria` is one node of two shapes, discriminated by `"type"`:
+
+| `type` | Shape | Meaning |
+|---|---|---|
+| `CONDITION` | `{ "type": "CONDITION", "property": "...", "operator": "...", "value": ... }` | a single comparison (a leaf) |
+| `GROUP` | `{ "type": "GROUP", "operator": "AND"\|"OR"\|"NOT", "children": [ ...criteria nodes... ] }` | a boolean combination of child criteria nodes — `NOT` takes exactly one child |
+
+`operator` is one of `EQ, NEQ, GT, GTE, LT, LTE, CONTAINS, NOT_CONTAINS, IS_KNOWN, IS_NOT_KNOWN`.
+`EQ`/`NEQ` and `CONTAINS`/`NOT_CONTAINS` compare text-backed property values **case-insensitively**.
+`IS_KNOWN`/`IS_NOT_KNOWN` take no `value` — they ask whether the property has ever been written at
+all (an EAV property that was never set has no stored row, not a null one), not whether its current
+value is non-null.
+
+`property` is either a plain property internal name (the instance's own property, same as `/query`)
+or a dotted path `"associationInternalName.propertyInternalName"` that navigates that association
+**forward, one hop** (by internal name) and compares a property on the instance linked through it.
+Internal names can never contain a dot, so splitting on the first one is unambiguous. There is no
+dotted form for the inverse direction — searching across an association from its target schema
+(the wrong side to go forward from) returns 400.
+
+Example — customers whose `status` is "active" (any casing) OR whose linked order (via the
+`orders` association) totals more than 1000:
+
+```json
+POST /api/data/customer/instances/search
+{
+  "criteria": {
+    "type": "GROUP",
+    "operator": "OR",
+    "children": [
+      { "type": "CONDITION", "property": "status", "operator": "EQ", "value": "active" },
+      { "type": "CONDITION", "property": "orders.total", "operator": "GT", "value": 1000 }
+    ]
+  },
+  "sort": [{ "property": "lastName", "direction": "ASC" }],
+  "page": 0,
+  "size": 20
+}
+```
+
+Example — customers with a known email address that are NOT in the "EU" region:
+
+```json
+POST /api/data/customer/instances/search
+{
+  "criteria": {
+    "type": "GROUP",
+    "operator": "AND",
+    "children": [
+      { "type": "CONDITION", "property": "email", "operator": "IS_KNOWN" },
+      {
+        "type": "GROUP",
+        "operator": "NOT",
+        "children": [
+          { "type": "CONDITION", "property": "region", "operator": "EQ", "value": "EU" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Response is a paginated `Page<InstanceResponse>`, the same shape every other instance list
+endpoint returns.
 
 **`/reports`** request shape:
 
@@ -486,14 +565,13 @@ instance write failing), not at property-creation time.
 **Compute timing**: every `CALCULATED` property on a schema is recomputed (and its stale
 `InstancePropertyValue` row replaced, or removed if the formula now evaluates to `null` — e.g.
 an unlinked association) on every `create`/`update` of its own instance, synchronously, via the
-same `InstanceService` write path REST and GraphQL share. When a declared `ASSOCIATION`
-dependency's far-side value changes on an *already-linked* instance, `CALCULATED` properties
-that depend on it are recomputed on whatever instance is linked to it, asynchronously after
-commit (`CalculatedPropertyRecomputeListener`, off its own bounded executor) — never
-synchronously in the request that changed the far side. **Known limitation**: linking or
-unlinking an association does not itself trigger a recompute (no event fires for that today);
-a newly-linked instance's `CALCULATED` value only catches up on its own next create/update, or
-the next time something it depends on changes.
+same `InstanceService` write path REST and GraphQL share. Two other changes also trigger an
+asynchronous recompute after commit (`CalculatedPropertyRecomputeListener`, off its own bounded
+executor), never synchronously in the request that caused them: a declared `ASSOCIATION`
+dependency's far-side value changing on an *already-linked* instance, and the association link
+itself being created or removed (linking recomputes the newly-reachable value immediately rather
+than leaving it stale until some unrelated edit; unlinking recomputes back to the unlinked
+formula result, typically no value, rather than leaving the last-linked value stuck).
 
 A `CALCULATED` property's value, however it changes, never publishes
 `InstancePropertyValueChangedEvent` — whether recomputed synchronously on its own instance's
