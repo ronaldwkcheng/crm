@@ -420,11 +420,11 @@ association succeeds as a no-op (not a duplicate-conflict error), and unlinking 
 isn't linked also succeeds as a no-op (not a 404) — unlike most other delete-style endpoints in
 this API, which 404 on a missing resource.
 
-Linking or unlinking an association **never publishes any domain event** — unlike a direct
-instance create/update/delete, which always does (see
-[Webhooks](#webhooks)). There is no `ASSOCIATION_LINKED`/`UNLINKED` webhook event type today, and it's also why a `CALCULATED` property whose formula reads an
-association's far side doesn't recompute the moment the link changes — see the compute-timing
-note in [Calculated properties](#calculated-properties).
+Linking or unlinking an association publishes an internal domain event (which is what lets a
+`CALCULATED` property whose formula reads an association's far side recompute the moment the
+link changes — see the compute-timing note in [Calculated properties](#calculated-properties)),
+but **never a webhook** — unlike a direct instance create/update/delete, which always does (see
+[Webhooks](#webhooks)). There is no `ASSOCIATION_LINKED`/`UNLINKED` webhook event type today.
 
 ## GraphQL API
 
@@ -447,8 +447,35 @@ set of GraphQL-only request classes to maintain.
 
 **Queries**: `schema`, `schemas`, `property`, `enumType`, `enumTypes`, `association`,
 `associations`, `instance`, `instances`, `searchInstances` (filter + sort, the GraphQL
-equivalent of REST's `/query`), `instanceReport` (group-by + aggregate, equivalent of
-`/reports`), `linkedInstances`.
+equivalent of REST's `/query`), `searchInstancesByCriteria` (AND/OR/NOT criteria tree, the
+GraphQL equivalent of REST's `/search` — see below), `instanceReport` (group-by + aggregate,
+equivalent of `/reports`), `linkedInstances`.
+
+**`searchInstancesByCriteria`** mirrors REST's [`/search`](#instances): same criteria tree,
+same operators, same one-hop-forward dotted-path associated properties. GraphQL has no union
+*input* type, so the tree (`SearchCriteria`'s `CONDITION`/`GROUP` split in REST) is expressed
+as one flat recursive input, `SearchCriteriaInput`, discriminated by `type`, with a
+`CONDITION` node's fields (`property`, `comparisonOperator`, `value`) and a `GROUP` node's
+fields (`logicalOperator`, `children`) both declared but only one set populated per node —
+`InstanceGraphQlController` converts it to the real `SearchCriteria` tree before delegating to
+the same `InstanceSearchService` REST uses, rejecting a node missing the fields its `type`
+needs as a `ValidationException` (`BAD_REQUEST`):
+
+```graphql
+query {
+  searchInstancesByCriteria(schemaInternalName: "customer", criteria: {
+    type: GROUP
+    logicalOperator: OR
+    children: [
+      { type: CONDITION, property: "status", comparisonOperator: EQ, value: "active" }
+      { type: CONDITION, property: "orders.total", comparisonOperator: GT, value: 1000 }
+    ]
+  }) {
+    totalElements
+    content { id properties }
+  }
+}
+```
 
 **Mutations**: `create`/`update`/`delete` for `Schema`, `Property`, `EnumType`, `EnumValue`
 and `Association`, plus `createInstance`/`updateInstance`/`deleteInstance` and
