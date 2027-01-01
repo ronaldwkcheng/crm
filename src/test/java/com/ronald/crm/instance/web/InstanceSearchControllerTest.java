@@ -6,9 +6,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ronald.crm.instance.domain.InstanceAssociation;
+import com.ronald.crm.instance.domain.InstancePropertyValue;
+import com.ronald.crm.instance.domain.SchemaInstance;
+import com.ronald.crm.instance.repository.InstanceAssociationRepository;
+import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
+import com.ronald.crm.instance.repository.SchemaInstanceRepository;
 import com.ronald.crm.instance.web.dto.CompositeCondition;
-import com.ronald.crm.instance.web.dto.InstanceAssociationLinkRequest;
-import com.ronald.crm.instance.web.dto.InstanceCreateRequest;
 import com.ronald.crm.instance.web.dto.InstanceSearchRequest;
 import com.ronald.crm.instance.web.dto.InstanceSort;
 import com.ronald.crm.instance.web.dto.LogicalOperator;
@@ -18,9 +22,12 @@ import com.ronald.crm.instance.web.dto.SearchOperator;
 import com.ronald.crm.instance.web.dto.SortDirection;
 import com.ronald.crm.metadata.domain.AssociationCardinality;
 import com.ronald.crm.metadata.domain.PropertyType;
-import com.ronald.crm.metadata.web.dto.SchemaAssociationCreateRequest;
-import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
-import com.ronald.crm.metadata.web.dto.SchemaPropertyCreateRequest;
+import com.ronald.crm.metadata.domain.SchemaAssociation;
+import com.ronald.crm.metadata.domain.SchemaDefinition;
+import com.ronald.crm.metadata.domain.SchemaProperty;
+import com.ronald.crm.metadata.repository.SchemaAssociationRepository;
+import com.ronald.crm.metadata.repository.SchemaDefinitionRepository;
+import com.ronald.crm.metadata.repository.SchemaPropertyRepository;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -37,7 +44,8 @@ import tools.jackson.databind.ObjectMapper;
  * ObjectMapper, so the polymorphic {@code SearchCriteria} JSON wiring is proven over the wire and not just
  * at the unit/service level (see {@code SearchCriteriaSerializationTest},
  * {@code InstanceSearchQuerySupportTest} and {@code InstanceSearchQuerySupportAssociatedPropertyTest} for
- * the exhaustive per-operator coverage).
+ * the exhaustive per-operator coverage). Fixtures are built by saving JPA entities directly rather than
+ * through the create endpoints, since only the search endpoint itself is under test here.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -46,22 +54,30 @@ class InstanceSearchControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
-
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private SchemaDefinitionRepository schemaDefinitionRepository;
+    @Autowired
+    private SchemaPropertyRepository schemaPropertyRepository;
+    @Autowired
+    private SchemaAssociationRepository schemaAssociationRepository;
+    @Autowired
+    private SchemaInstanceRepository schemaInstanceRepository;
+    @Autowired
+    private InstancePropertyValueRepository instancePropertyValueRepository;
+    @Autowired
+    private InstanceAssociationRepository instanceAssociationRepository;
 
     @Test
     void searchesByNestedAndOrCriteriaWithPagingAndSorting() throws Exception {
-        String schema = "search_ctrl_test";
-        createSchema(schema);
-        createProperty(schema, new SchemaPropertyCreateRequest(
-                "Status", "status", null, null, PropertyType.STRING, null, null, null, null, null, null, null));
-        createProperty(schema, new SchemaPropertyCreateRequest(
-                "Amount", "amount", null, null, PropertyType.NUMBER, null, null, null, null, null, null, null));
+        SchemaDefinition schema = saveSchema("search_ctrl_test");
+        SchemaProperty status = saveProperty(schema, "status", PropertyType.STRING);
+        SchemaProperty amount = saveProperty(schema, "amount", PropertyType.NUMBER);
 
-        createInstance(schema, Map.of("status", "Active", "amount", 100));
-        createInstance(schema, Map.of("status", "active", "amount", 50));
-        createInstance(schema, Map.of("status", "Inactive", "amount", 10));
+        saveInstance(schema, Map.of(status, "Active", amount, "100"));
+        saveInstance(schema, Map.of(status, "active", amount, "50"));
+        saveInstance(schema, Map.of(status, "Inactive", amount, "10"));
 
         SearchCriteria criteria = new CompositeCondition(LogicalOperator.OR, List.of(
                 new PropertyCondition("status", SearchOperator.EQ, "active"),
@@ -69,7 +85,7 @@ class InstanceSearchControllerTest {
         InstanceSearchRequest request = new InstanceSearchRequest(
                 criteria, List.of(new InstanceSort("amount", SortDirection.DESC)), 0, 10);
 
-        mockMvc.perform(post("/api/data/" + schema + "/instances/search").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/data/" + schema.getInternalName() + "/instances/search").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements", is(2)))
@@ -80,74 +96,88 @@ class InstanceSearchControllerTest {
 
     @Test
     void rejectsAnUnknownProperty() throws Exception {
-        String schema = "search_ctrl_unknown_prop_test";
-        createSchema(schema);
+        SchemaDefinition schema = saveSchema("search_ctrl_unknown_prop_test");
 
         InstanceSearchRequest request = new InstanceSearchRequest(
                 new PropertyCondition("doesNotExist", SearchOperator.EQ, "x"), null, null, null);
 
-        mockMvc.perform(post("/api/data/" + schema + "/instances/search").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/data/" + schema.getInternalName() + "/instances/search").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void searchesByAnAssociatedPropertyViaDottedPath() throws Exception {
-        String customerSchema = "search_ctrl_customer_test";
-        String orderSchema = "search_ctrl_order_test";
-        String association = "searchCtrlOrders";
+        String associationName = "searchCtrlOrders";
+        SchemaDefinition customerSchema = saveSchema("search_ctrl_customer_test");
+        SchemaProperty name = saveProperty(customerSchema, "name", PropertyType.STRING);
+        SchemaDefinition orderSchema = saveSchema("search_ctrl_order_test");
+        SchemaProperty total = saveProperty(orderSchema, "total", PropertyType.NUMBER);
+        SchemaAssociation association = saveAssociation(associationName, customerSchema, orderSchema);
 
-        createSchema(customerSchema);
-        createProperty(customerSchema, new SchemaPropertyCreateRequest(
-                "Name", "name", null, null, PropertyType.STRING, null, null, null, null, null, null, null));
-        createSchema(orderSchema);
-        createProperty(orderSchema, new SchemaPropertyCreateRequest(
-                "Total", "total", null, null, PropertyType.NUMBER, null, null, null, null, null, null, null));
-
-        mockMvc.perform(post("/api/metadata/associations").contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new SchemaAssociationCreateRequest(
-                                "Search Ctrl Orders", association, null, null, customerSchema, orderSchema,
-                                AssociationCardinality.ONE_TO_MANY, false, "orders", null))))
-                .andExpect(status().isCreated());
-
-        long alice = createInstance(customerSchema, Map.of("name", "Alice"));
-        createInstance(customerSchema, Map.of("name", "Bob"));
-        long bigOrder = createInstance(orderSchema, Map.of("total", 500));
-        createInstance(orderSchema, Map.of("total", 5));
-
-        mockMvc.perform(post("/api/data/" + customerSchema + "/instances/" + alice
-                        + "/associations/" + association).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new InstanceAssociationLinkRequest(bigOrder))))
-                .andExpect(status().isNoContent());
+        SchemaInstance alice = saveInstance(customerSchema, Map.of(name, "Alice"));
+        saveInstance(customerSchema, Map.of(name, "Bob"));
+        SchemaInstance bigOrder = saveInstance(orderSchema, Map.of(total, "500"));
+        saveInstance(orderSchema, Map.of(total, "5"));
+        link(association, alice, bigOrder);
 
         InstanceSearchRequest request = new InstanceSearchRequest(
-                new PropertyCondition(association + ".total", SearchOperator.GT, 100), null, null, null);
+                new PropertyCondition(associationName + ".total", SearchOperator.GT, 100), null, null, null);
 
-        mockMvc.perform(post("/api/data/" + customerSchema + "/instances/search").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/data/" + customerSchema.getInternalName() + "/instances/search").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements", is(1)))
                 .andExpect(jsonPath("$.content[0].properties.name", is("Alice")));
     }
 
-    private void createSchema(String internalName) throws Exception {
-        mockMvc.perform(post("/api/metadata/schemas").contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new SchemaDefinitionCreateRequest(internalName, internalName, null, null))))
-                .andExpect(status().isCreated());
+    private SchemaDefinition saveSchema(String internalName) {
+        SchemaDefinition schema = new SchemaDefinition();
+        schema.setDisplayName(internalName);
+        schema.setInternalName(internalName);
+        return schemaDefinitionRepository.save(schema);
     }
 
-    private void createProperty(String schemaInternalName, SchemaPropertyCreateRequest request) throws Exception {
-        mockMvc.perform(post("/api/metadata/schemas/" + schemaInternalName + "/properties").contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated());
+    private SchemaProperty saveProperty(SchemaDefinition schema, String internalName, PropertyType type) {
+        SchemaProperty property = new SchemaProperty();
+        property.setSchemaDefinition(schema);
+        property.setDisplayName(internalName);
+        property.setInternalName(internalName);
+        property.setPropertyType(type);
+        return schemaPropertyRepository.save(property);
     }
 
-    private long createInstance(String schemaInternalName, Map<String, Object> properties) throws Exception {
-        String response = mockMvc.perform(post("/api/data/" + schemaInternalName + "/instances").contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new InstanceCreateRequest(properties))))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(response).get("id").asLong();
+    private SchemaAssociation saveAssociation(String internalName, SchemaDefinition source, SchemaDefinition target) {
+        SchemaAssociation association = new SchemaAssociation();
+        association.setDisplayName(internalName);
+        association.setInternalName(internalName);
+        association.setSourceSchema(source);
+        association.setTargetSchema(target);
+        association.setCardinality(AssociationCardinality.ONE_TO_MANY);
+        association.setBidirectional(false);
+        association.setForwardLabel("orders");
+        return schemaAssociationRepository.save(association);
+    }
+
+    private SchemaInstance saveInstance(SchemaDefinition schema, Map<SchemaProperty, String> values) {
+        SchemaInstance instance = new SchemaInstance();
+        instance.setSchemaDefinition(schema);
+        instance = schemaInstanceRepository.save(instance);
+        for (Map.Entry<SchemaProperty, String> entry : values.entrySet()) {
+            InstancePropertyValue value = new InstancePropertyValue();
+            value.setInstance(instance);
+            value.setProperty(entry.getKey());
+            value.setValue(entry.getValue());
+            instancePropertyValueRepository.save(value);
+        }
+        return instance;
+    }
+
+    private void link(SchemaAssociation association, SchemaInstance source, SchemaInstance target) {
+        InstanceAssociation link = new InstanceAssociation();
+        link.setAssociation(association);
+        link.setSourceInstance(source);
+        link.setTargetInstance(target);
+        instanceAssociationRepository.save(link);
     }
 }
