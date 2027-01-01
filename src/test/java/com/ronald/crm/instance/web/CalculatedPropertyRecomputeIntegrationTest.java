@@ -38,9 +38,11 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Exercises CALCULATED property async cross-instance recompute (phase 4): a far-side property
  * change, after commit, should recompute whatever instance depends on it across a declared 1:1
- * association -- without that instance ever being written to directly. Not {@code @Transactional},
- * like {@code CalculatedPropertyComputeIntegrationTest}, since recompute is driven by an
- * {@code AFTER_COMMIT} listener that a rolled-back test transaction would never trigger.
+ * association -- without that instance ever being written to directly. Also exercises recompute
+ * triggered by the association link itself being created or removed, not just a far-side property
+ * edit. Not {@code @Transactional}, like {@code CalculatedPropertyComputeIntegrationTest}, since
+ * recompute is driven by an {@code AFTER_COMMIT} listener that a rolled-back test transaction would
+ * never trigger.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -96,10 +98,10 @@ class CalculatedPropertyRecomputeIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(new InstanceAssociationLinkRequest(profileId))))
                     .andExpect(status().isNoContent());
-            // Linking alone never triggers recompute (no create/update happens on the profile
-            // instance itself) -- confirmed with a grace period before the real assertions below.
-            Thread.sleep(300);
-            assertThat(getInstance(profileSchema, profileId)).contains("\"greeting\":\"Guest\"");
+            // Linking alone, with no property write on either instance, must still recompute: that's
+            // the gap this phase closes.
+            String afterLink = pollUntilContains(profileSchema, profileId, "\"greeting\":\"Hello Ada\"", 5000);
+            assertThat(afterLink).contains("\"greeting\":\"Hello Ada\"");
 
             updateInstance(customerSchema, customerId, Map.of("firstName", "Grace"), 0L);
 
@@ -111,6 +113,41 @@ class CalculatedPropertyRecomputeIntegrationTest {
             // "greeting" is its only property and it's CALCULATED.
             assertThat(server.bodies()).isEmpty();
         }
+    }
+
+    @Test
+    void recomputesTheDependentInstanceBackToUnlinkedWhenTheAssociationIsRemoved() throws Exception {
+        String customerSchema = "calc_recompute_unlink_customer_test";
+        String profileSchema = "calc_recompute_unlink_profile_test";
+        String association = "calc_recompute_unlink_link";
+        createSchema(customerSchema);
+        createSchema(profileSchema);
+        createProperty(customerSchema, stringProperty("First Name", "firstName"));
+        mockMvc.perform(post("/api/metadata/associations").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SchemaAssociationCreateRequest(
+                                "Calc Recompute Unlink Link", association, null, null,
+                                customerSchema, profileSchema, AssociationCardinality.ONE_TO_ONE, false, "profile", null))))
+                .andExpect(status().isCreated());
+        createProperty(profileSchema, new SchemaPropertyCreateRequest(
+                "Greeting", "greeting", null, null, PropertyType.CALCULATED, null, null, null, null,
+                PropertyType.STRING,
+                "assocProp('" + association + "', 'firstName') == null ? 'Guest' : ('Hello ' + assocProp('" + association + "', 'firstName'))",
+                List.of(new SchemaPropertyFormulaDependencyRequest(FormulaDependencyType.ASSOCIATION, null, association, "firstName"))));
+
+        long customerId = createInstance(customerSchema, Map.of("firstName", "Ada"));
+        long profileId = createInstance(profileSchema, Map.of());
+        linkInstances(customerSchema, customerId, association, profileId);
+        String afterLink = pollUntilContains(profileSchema, profileId, "\"greeting\":\"Hello Ada\"", 5000);
+        assertThat(afterLink).contains("\"greeting\":\"Hello Ada\"");
+
+        mockMvc.perform(delete("/api/data/" + customerSchema + "/instances/" + customerId + "/associations/" + association + "/" + profileId)
+                        .param("direction", AssociationDirection.FORWARD.name()))
+                .andExpect(status().isNoContent());
+
+        // Unlinking alone, with no property write on either instance, must recompute back to the
+        // unlinked formula result -- the same gap this phase closes, for removal instead of creation.
+        String afterUnlink = pollUntilContains(profileSchema, profileId, "\"greeting\":\"Guest\"", 5000);
+        assertThat(afterUnlink).contains("\"greeting\":\"Guest\"");
     }
 
     @Test

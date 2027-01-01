@@ -21,4 +21,7 @@ public interface SchemaPropertyFormulaDependencyRepository extends JpaRepository
 
     /** Recompute trigger: every CALCULATED property (anywhere) that reads {@code farSideProperty} across an association. */
     List<SchemaPropertyFormulaDependency> findByFarSideProperty(SchemaProperty farSideProperty);
+
+    /** Recompute trigger: every CALCULATED property (anywhere) that looks across {@code referencedAssociation}. */
+    List<SchemaPropertyFormulaDependency> findByReferencedAssociation(SchemaAssociation referencedAssociation);
 }

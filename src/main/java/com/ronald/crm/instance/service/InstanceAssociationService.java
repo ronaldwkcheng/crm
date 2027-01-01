@@ -5,6 +5,8 @@ import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.common.exception.ValidationException;
 import com.ronald.crm.instance.domain.InstanceAssociation;
 import com.ronald.crm.instance.domain.SchemaInstance;
+import com.ronald.crm.instance.event.InstanceAssociationLinkedEvent;
+import com.ronald.crm.instance.event.InstanceAssociationUnlinkedEvent;
 import com.ronald.crm.instance.repository.InstanceAssociationRepository;
 import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
 import com.ronald.crm.instance.repository.SchemaInstanceRepository;
@@ -15,7 +17,9 @@ import com.ronald.crm.metadata.domain.SchemaAssociation;
 import com.ronald.crm.metadata.domain.SchemaDefinition;
 import com.ronald.crm.metadata.service.SchemaAssociationService;
 import com.ronald.crm.metadata.service.SchemaDefinitionService;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -32,6 +36,7 @@ public class InstanceAssociationService {
     private final InstanceAssociationRepository instanceAssociationRepository;
     private final InstancePropertyValueRepository instancePropertyValueRepository;
     private final InstancePropertyValueMapper instancePropertyValueMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public void link(String schemaInternalName, Long instanceId, String associationInternalName, Long counterpartInstanceId,
                       AssociationDirection direction) {
@@ -53,6 +58,8 @@ public class InstanceAssociationService {
         link.setSourceInstance(dbSource);
         link.setTargetInstance(dbTarget);
         instanceAssociationRepository.save(link);
+        eventPublisher.publishEvent(new InstanceAssociationLinkedEvent(
+                associationInternalName, dbSource.getId(), dbTarget.getId(), Instant.now()));
     }
 
     public void unlink(String schemaInternalName, Long instanceId, String associationInternalName, Long counterpartInstanceId,
@@ -66,7 +73,11 @@ public class InstanceAssociationService {
         SchemaInstance dbTarget = ctx.forward() ? counterpart : pathInstance;
 
         instanceAssociationRepository.findByAssociationAndSourceInstanceAndTargetInstance(ctx.association(), dbSource, dbTarget)
-                .ifPresent(instanceAssociationRepository::delete);
+                .ifPresent(link -> {
+                    instanceAssociationRepository.delete(link);
+                    eventPublisher.publishEvent(new InstanceAssociationUnlinkedEvent(
+                            associationInternalName, dbSource.getId(), dbTarget.getId(), Instant.now()));
+                });
     }
 
     @Transactional(readOnly = true)
