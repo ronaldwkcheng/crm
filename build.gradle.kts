@@ -2,6 +2,7 @@ plugins {
 	java
 	id("org.springframework.boot") version "4.1.2"
 	id("io.spring.dependency-management") version "1.1.7"
+	id("org.springdoc.openapi-gradle-plugin") version "2.1.0"
 }
 
 group = "com.ronald"
@@ -45,4 +46,13 @@ tasks.withType<Test> {
 tasks.withType<JavaCompile> {
 	// Needed so Spring can resolve method parameter names (e.g. #schemaInternalName) in @Cacheable/@CacheEvict SpEL keys.
 	options.compilerArgs.add("-parameters")
+}
+
+openApi {
+	apiDocsUrl.set("http://localhost:8080/v3/api-docs")
+	outputFileName.set("openapi.json")
+}
+
+tasks.named("generateOpenApiDocs") {
+	dependsOn(tasks.named("compileJava"))
 }
