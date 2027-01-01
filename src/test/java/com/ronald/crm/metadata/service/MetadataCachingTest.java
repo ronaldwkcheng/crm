@@ -14,6 +14,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -48,6 +51,22 @@ class MetadataCachingTest {
 
         SchemaDefinitionResponse cachedAfterUpdate = (SchemaDefinitionResponse) schemas.get(internalName).get();
         assertThat(cachedAfterUpdate.displayName()).isEqualTo("Cache Test Updated");
+    }
+
+    @Test
+    void listCachesAPageAndReturnsItUnchangedOnTheNextCall() {
+        Pageable pageable = PageRequest.of(0, 20);
+        String internalName = "cache_list_test";
+
+        schemaDefinitionService.create(new SchemaDefinitionCreateRequest("Cache List Test", internalName, null, null));
+
+        Page<SchemaDefinitionResponse> first = schemaDefinitionService.list(pageable);
+        Page<SchemaDefinitionResponse> cached = schemaDefinitionService.list(pageable);
+
+        assertThat(cached.getContent()).extracting("internalName").contains(internalName);
+        assertThat(cached.getTotalElements()).isEqualTo(first.getTotalElements());
+        assertThat(cached.getNumber()).isEqualTo(first.getNumber());
+        assertThat(cached.getSize()).isEqualTo(first.getSize());
     }
 
     @Test

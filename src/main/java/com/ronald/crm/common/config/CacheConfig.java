@@ -8,6 +8,7 @@ import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.cache.RedisCacheWriter;
@@ -17,6 +18,7 @@ import org.springframework.data.redis.serializer.RedisSerializationContext.Seria
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.type.TypeFactory;
 
 /**
@@ -44,7 +46,12 @@ public class CacheConfig {
 
     @Bean
     public CacheManager cacheManager(RedisConnectionFactory connectionFactory) {
-        JsonMapper mapper = JsonMapper.builder().build();
+        // PageImpl has no default constructor or other usable creator, so plain Jackson can serialize it
+        // (see its own startup warning about that JSON shape being unstable) but never deserialize it;
+        // PageImplDeserializer teaches this mapper how, for the three caches that hold a Page of results.
+        JsonMapper mapper = JsonMapper.builder()
+                .addModule(new SimpleModule().addDeserializer(PageImpl.class, new PageImplDeserializer()))
+                .build();
         TypeFactory types = mapper.getTypeFactory();
 
         RedisCacheConfiguration defaults = baseConfig().serializeValuesWith(
