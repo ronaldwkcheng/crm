@@ -88,6 +88,71 @@ class GraphQlApiTest {
     }
 
     @Test
+    void searchesInstancesByAnAndOrNotCriteriaTreeAndAnAssociatedProperty() throws Exception {
+        graphQl("mutation { createInstance(schemaInternalName: \"customer\", "
+                        + "properties: {firstName: \"Ada\", lastName: \"Lovelace\", email: \"ada@example.com\"}) { id } }",
+                null).andExpect(status().isOk());
+        graphQl("mutation { createInstance(schemaInternalName: \"customer\", "
+                        + "properties: {firstName: \"Grace\", lastName: \"Hopper\", email: \"grace@example.com\"}) { id } }",
+                null).andExpect(status().isOk());
+
+        String groupQuery = "query { searchInstancesByCriteria(schemaInternalName: \"customer\", criteria: { "
+                + "type: GROUP, logicalOperator: OR, children: ["
+                + "  { type: CONDITION, property: \"lastName\", comparisonOperator: EQ, value: \"lovelace\" },"
+                + "  { type: CONDITION, property: \"lastName\", comparisonOperator: EQ, value: \"hopper\" }"
+                + "] }) { totalElements content { properties } } }";
+        graphQl(groupQuery, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.searchInstancesByCriteria.totalElements", is(2)));
+
+        String notQuery = "query { searchInstancesByCriteria(schemaInternalName: \"customer\", criteria: { "
+                + "type: GROUP, logicalOperator: NOT, children: ["
+                + "  { type: CONDITION, property: \"lastName\", comparisonOperator: EQ, value: \"hopper\" }"
+                + "] }) { content { properties } } }";
+        graphQl(notQuery, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.searchInstancesByCriteria.content[*].properties.lastName",
+                        org.hamcrest.Matchers.everyItem(is(org.hamcrest.Matchers.not("Hopper")))));
+
+        graphQl("mutation { createSchema(input: {displayName: \"Order\", internalName: \"order_graphql_search_test\"}) { id } }",
+                null).andExpect(status().isOk());
+        graphQl("mutation { createProperty(schemaInternalName: \"order_graphql_search_test\", "
+                        + "input: {displayName: \"Total\", internalName: \"total\", propertyType: NUMBER}) { id } }",
+                null).andExpect(status().isOk());
+        graphQl("mutation { createAssociation(input: {displayName: \"Customer Orders\", "
+                        + "internalName: \"customer_orders_graphql_search_test\", sourceSchemaInternalName: \"customer\", "
+                        + "targetSchemaInternalName: \"order_graphql_search_test\", cardinality: ONE_TO_MANY, "
+                        + "bidirectional: false, forwardLabel: \"orders\"}) { id } }", null)
+                .andExpect(status().isOk());
+
+        String customerId = createInstanceId(Map.of("firstName", "Rae", "lastName", "Rich"), "customer");
+        String orderId = createInstanceId(Map.of("total", 1500), "order_graphql_search_test");
+        graphQl("mutation($id: ID!, $target: ID!) { linkInstances(schemaInternalName: \"customer\", id: $id, "
+                        + "associationInternalName: \"customer_orders_graphql_search_test\", targetInstanceId: $target) }",
+                Map.of("id", customerId, "target", orderId))
+                .andExpect(status().isOk());
+
+        String associatedQuery = "query { searchInstancesByCriteria(schemaInternalName: \"customer\", criteria: { "
+                + "type: CONDITION, property: \"customer_orders_graphql_search_test.total\", comparisonOperator: GT, value: 1000 "
+                + "}) { totalElements content { id } } }";
+        String response = graphQl(associatedQuery, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.searchInstancesByCriteria.totalElements", is(1)))
+                .andReturn().getResponse().getContentAsString();
+        String matchedId = com.jayway.jsonpath.JsonPath.read(response, "$.data.searchInstancesByCriteria.content[0].id").toString();
+        org.junit.jupiter.api.Assertions.assertEquals(customerId, matchedId);
+    }
+
+    @Test
+    void aMalformedSearchCriteriaNodeIsReportedAsAValidationError() throws Exception {
+        String missingOperator = "query { searchInstancesByCriteria(schemaInternalName: \"customer\", criteria: { "
+                + "type: CONDITION, property: \"lastName\" }) { totalElements } }";
+        graphQl(missingOperator, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.classification", is("BAD_REQUEST")));
+    }
+
+    @Test
     void linksInstancesAndPaginatesLinkedInstancesQuery() throws Exception {
         graphQl("mutation { createSchema(input: {displayName: \"Note\", internalName: \"note_graphql_assoc_test\"}) { id } }", null)
                 .andExpect(status().isOk());

@@ -22,6 +22,13 @@ type Query {
         page: Int = 0
         size: Int = 20
     ): InstancePage!
+    searchInstancesByCriteria(
+        schemaInternalName: String!
+        criteria: SearchCriteriaInput!
+        sort: [InstanceSortInput!]
+        page: Int = 0
+        size: Int = 20
+    ): InstancePage!
     instanceReport(schemaInternalName: String!, input: InstanceReportInput!): [InstanceReportRow!]!
     linkedInstances(
         schemaInternalName: String!
@@ -340,6 +347,44 @@ input InstanceSortInput {
 enum SortDirection {
     ASC
     DESC
+}
+
+# GraphQL has no union input type, so a SearchCriteria tree node (either a CONDITION leaf or a GROUP
+# branch, see SearchCriteria in the REST API) is represented as one flat shape discriminated by `type`,
+# carrying both kinds of fields; only the ones that apply to `type` should be set. `comparisonOperator`
+# and `logicalOperator` are named apart (rather than sharing a single `operator` field) since a CONDITION's
+# operator and a GROUP's operator are different enums.
+input SearchCriteriaInput {
+    type: SearchCriteriaNodeType!
+    property: String
+    comparisonOperator: SearchOperator
+    value: JSON
+    logicalOperator: LogicalOperator
+    children: [SearchCriteriaInput!]
+}
+
+enum SearchCriteriaNodeType {
+    CONDITION
+    GROUP
+}
+
+enum SearchOperator {
+    EQ
+    NEQ
+    GT
+    GTE
+    LT
+    LTE
+    CONTAINS
+    NOT_CONTAINS
+    IS_KNOWN
+    IS_NOT_KNOWN
+}
+
+enum LogicalOperator {
+    AND
+    OR
+    NOT
 }
 
 input InstanceReportInput {
