@@ -2,6 +2,7 @@ package com.ronald.crm.metadata.web;
 
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.metadata.service.SchemaAssociationService;
 import com.ronald.crm.metadata.web.dto.SchemaAssociationBatchUpdateItem;
 import com.ronald.crm.metadata.web.dto.SchemaAssociationCreateRequest;
@@ -11,7 +12,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.Validator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -41,8 +41,8 @@ public class SchemaAssociationController {
     }
 
     @GetMapping
-    public Page<SchemaAssociationResponse> list(Pageable pageable) {
-        return schemaAssociationService.list(pageable);
+    public PageDto<SchemaAssociationResponse> list(Pageable pageable) {
+        return PageDto.of(schemaAssociationService.list(pageable));
     }
 
     @GetMapping("/{internalName}")

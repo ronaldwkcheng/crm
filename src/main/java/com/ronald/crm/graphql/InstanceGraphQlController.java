@@ -1,7 +1,7 @@
 package com.ronald.crm.graphql;
 
 import com.ronald.crm.common.exception.ValidationException;
-import com.ronald.crm.graphql.dto.PageDto;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.graphql.dto.SearchCriteriaInput;
 import com.ronald.crm.instance.service.InstanceQueryService;
 import com.ronald.crm.instance.service.InstanceReportingService;

@@ -2,6 +2,7 @@ package com.ronald.crm.metadata.web;
 
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.metadata.service.EnumTypeService;
 import com.ronald.crm.metadata.web.dto.EnumTypeBatchUpdateItem;
 import com.ronald.crm.metadata.web.dto.EnumTypeCreateRequest;
@@ -11,7 +12,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.Validator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,8 +40,8 @@ public class EnumTypeController {
     }
 
     @GetMapping
-    public Page<EnumTypeResponse> list(Pageable pageable) {
-        return enumTypeService.list(pageable);
+    public PageDto<EnumTypeResponse> list(Pageable pageable) {
+        return PageDto.of(enumTypeService.list(pageable));
     }
 
     @GetMapping("/{internalName}")

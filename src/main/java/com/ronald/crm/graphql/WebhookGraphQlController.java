@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.graphql.dto.PageDto;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.service.WebhookService;
 import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;

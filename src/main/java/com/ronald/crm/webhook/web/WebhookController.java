@@ -1,12 +1,12 @@
 package com.ronald.crm.webhook.web;
 
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.service.WebhookService;
 import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
 import com.ronald.crm.webhook.web.dto.WebhookResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -32,11 +32,11 @@ public class WebhookController {
     }
 
     @GetMapping
-    public Page<WebhookResponse> list(
+    public PageDto<WebhookResponse> list(
             @RequestParam(required = false) WebhookEventType eventType,
             @RequestParam(required = false) String schemaInternalName,
             Pageable pageable) {
-        return webhookService.list(eventType, schemaInternalName, pageable);
+        return PageDto.of(webhookService.list(eventType, schemaInternalName, pageable));
     }
 
     @GetMapping("/{id}")

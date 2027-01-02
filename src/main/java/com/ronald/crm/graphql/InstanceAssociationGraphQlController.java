@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.graphql.dto.PageDto;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.instance.service.InstanceAssociationService;
 import com.ronald.crm.instance.web.dto.AssociationDirection;
 import com.ronald.crm.instance.web.dto.InstanceResponse;

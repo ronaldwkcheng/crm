@@ -2,6 +2,7 @@ package com.ronald.crm.instance.web;
 
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.instance.service.InstanceAssociationService;
 import com.ronald.crm.instance.web.dto.AssociationDirection;
 import com.ronald.crm.instance.web.dto.InstanceAssociationLinkRequest;
@@ -9,7 +10,6 @@ import com.ronald.crm.instance.web.dto.InstanceResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,10 +31,10 @@ public class InstanceAssociationController {
     private final PlatformTransactionManager transactionManager;
 
     @GetMapping
-    public Page<InstanceResponse> list(@PathVariable String schemaInternalName, @PathVariable Long id,
-                                        @PathVariable String associationInternalName,
-                                        @RequestParam(required = false) AssociationDirection direction, Pageable pageable) {
-        return instanceAssociationService.listLinked(schemaInternalName, id, associationInternalName, pageable, direction);
+    public PageDto<InstanceResponse> list(@PathVariable String schemaInternalName, @PathVariable Long id,
+                                           @PathVariable String associationInternalName,
+                                           @RequestParam(required = false) AssociationDirection direction, Pageable pageable) {
+        return PageDto.of(instanceAssociationService.listLinked(schemaInternalName, id, associationInternalName, pageable, direction));
     }
 
     @PostMapping

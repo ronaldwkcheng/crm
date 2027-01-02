@@ -2,6 +2,7 @@ package com.ronald.crm.instance.web;
 
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.instance.service.InstanceQueryService;
 import com.ronald.crm.instance.service.InstanceReportingService;
 import com.ronald.crm.instance.service.InstanceSearchService;
@@ -18,7 +19,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.Validator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -52,8 +52,8 @@ public class InstanceController {
     }
 
     @GetMapping
-    public Page<InstanceResponse> list(@PathVariable String schemaInternalName, Pageable pageable) {
-        return instanceService.list(schemaInternalName, pageable);
+    public PageDto<InstanceResponse> list(@PathVariable String schemaInternalName, Pageable pageable) {
+        return PageDto.of(instanceService.list(schemaInternalName, pageable));
     }
 
     @GetMapping("/{id}")
@@ -97,14 +97,14 @@ public class InstanceController {
     }
 
     @PostMapping("/query")
-    public Page<InstanceResponse> query(@PathVariable String schemaInternalName, @RequestBody InstanceQueryRequest request) {
-        return instanceQueryService.query(schemaInternalName, request);
+    public PageDto<InstanceResponse> query(@PathVariable String schemaInternalName, @RequestBody InstanceQueryRequest request) {
+        return PageDto.of(instanceQueryService.query(schemaInternalName, request));
     }
 
     @PostMapping("/search")
-    public Page<InstanceResponse> search(@PathVariable String schemaInternalName,
-                                          @Valid @RequestBody InstanceSearchRequest request) {
-        return instanceSearchService.search(schemaInternalName, request);
+    public PageDto<InstanceResponse> search(@PathVariable String schemaInternalName,
+                                             @Valid @RequestBody InstanceSearchRequest request) {
+        return PageDto.of(instanceSearchService.search(schemaInternalName, request));
     }
 
     @PostMapping("/reports")
