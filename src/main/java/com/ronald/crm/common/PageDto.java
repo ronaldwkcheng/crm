@@ -17,6 +17,9 @@ import org.springframework.data.domain.Page;
 public record PageDto<T>(List<T> content, long totalElements, int totalPages, int number, int size) {
 
     public static <T> PageDto<T> of(Page<T> page) {
+        if (page == null) {
+            return null;
+        }
         return new PageDto<>(page.getContent(), page.getTotalElements(), page.getTotalPages(),
                 page.getNumber(), page.getSize());
     }
