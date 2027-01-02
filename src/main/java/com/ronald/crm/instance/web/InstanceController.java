@@ -1,8 +1,8 @@
 package com.ronald.crm.instance.web;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
-import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.instance.service.InstanceQueryService;
 import com.ronald.crm.instance.service.InstanceReportingService;
 import com.ronald.crm.instance.service.InstanceSearchService;
@@ -53,7 +53,7 @@ public class InstanceController {
 
     @GetMapping
     public PageDto<InstanceResponse> list(@PathVariable String schemaInternalName, Pageable pageable) {
-        return PageDto.of(instanceService.list(schemaInternalName, pageable));
+        return instanceService.list(schemaInternalName, pageable);
     }
 
     @GetMapping("/{id}")
@@ -98,13 +98,13 @@ public class InstanceController {
 
     @PostMapping("/query")
     public PageDto<InstanceResponse> query(@PathVariable String schemaInternalName, @RequestBody InstanceQueryRequest request) {
-        return PageDto.of(instanceQueryService.query(schemaInternalName, request));
+        return instanceQueryService.query(schemaInternalName, request);
     }
 
     @PostMapping("/search")
     public PageDto<InstanceResponse> search(@PathVariable String schemaInternalName,
                                              @Valid @RequestBody InstanceSearchRequest request) {
-        return PageDto.of(instanceSearchService.search(schemaInternalName, request));
+        return instanceSearchService.search(schemaInternalName, request);
     }
 
     @PostMapping("/reports")

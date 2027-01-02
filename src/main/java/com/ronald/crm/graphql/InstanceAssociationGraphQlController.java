@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.common.web.PageDto;
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.instance.service.InstanceAssociationService;
 import com.ronald.crm.instance.web.dto.AssociationDirection;
 import com.ronald.crm.instance.web.dto.InstanceResponse;
@@ -22,8 +22,8 @@ public class InstanceAssociationGraphQlController {
                                                       @Argument String associationInternalName,
                                                       @Argument AssociationDirection direction,
                                                       @Argument int page, @Argument int size) {
-        return PageDto.of(instanceAssociationService.listLinked(
-                schemaInternalName, id, associationInternalName, PageRequest.of(page, size), direction));
+        return instanceAssociationService.listLinked(
+                schemaInternalName, id, associationInternalName, PageRequest.of(page, size), direction);
     }
 
     @MutationMapping

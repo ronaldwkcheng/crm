@@ -1,8 +1,8 @@
 package com.ronald.crm.instance.web;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
-import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.instance.service.InstanceAssociationService;
 import com.ronald.crm.instance.web.dto.AssociationDirection;
 import com.ronald.crm.instance.web.dto.InstanceAssociationLinkRequest;
@@ -34,7 +34,7 @@ public class InstanceAssociationController {
     public PageDto<InstanceResponse> list(@PathVariable String schemaInternalName, @PathVariable Long id,
                                            @PathVariable String associationInternalName,
                                            @RequestParam(required = false) AssociationDirection direction, Pageable pageable) {
-        return PageDto.of(instanceAssociationService.listLinked(schemaInternalName, id, associationInternalName, pageable, direction));
+        return instanceAssociationService.listLinked(schemaInternalName, id, associationInternalName, pageable, direction);
     }
 
     @PostMapping

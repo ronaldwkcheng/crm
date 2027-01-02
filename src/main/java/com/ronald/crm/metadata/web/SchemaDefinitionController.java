@@ -1,8 +1,8 @@
 package com.ronald.crm.metadata.web;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
-import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.metadata.service.SchemaDefinitionService;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionBatchUpdateItem;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
@@ -42,7 +42,7 @@ public class SchemaDefinitionController {
 
     @GetMapping
     public PageDto<SchemaDefinitionResponse> list(Pageable pageable) {
-        return PageDto.of(schemaDefinitionService.list(pageable));
+        return schemaDefinitionService.list(pageable);
     }
 
     @GetMapping("/{internalName}")

@@ -1,8 +1,8 @@
 package com.ronald.crm.metadata.web;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
-import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.metadata.service.EnumTypeService;
 import com.ronald.crm.metadata.web.dto.EnumTypeBatchUpdateItem;
 import com.ronald.crm.metadata.web.dto.EnumTypeCreateRequest;
@@ -41,7 +41,7 @@ public class EnumTypeController {
 
     @GetMapping
     public PageDto<EnumTypeResponse> list(Pageable pageable) {
-        return PageDto.of(enumTypeService.list(pageable));
+        return enumTypeService.list(pageable);
     }
 
     @GetMapping("/{internalName}")

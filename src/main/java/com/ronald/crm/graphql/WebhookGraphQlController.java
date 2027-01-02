@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.common.web.PageDto;
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.service.WebhookService;
 import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
@@ -34,7 +34,7 @@ public class WebhookGraphQlController {
     @QueryMapping
     public PageDto<WebhookResponse> webhooks(@Argument WebhookEventType eventType, @Argument String schemaInternalName,
                                               @Argument int page, @Argument int size) {
-        return PageDto.of(webhookService.list(eventType, schemaInternalName, PageRequest.of(page, size)));
+        return webhookService.list(eventType, schemaInternalName, PageRequest.of(page, size));
     }
 
     @MutationMapping

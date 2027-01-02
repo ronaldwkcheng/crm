@@ -90,8 +90,8 @@ class SchemaDeleteCacheEvictionTest {
         assertThatThrownBy(() -> properties.get(SCHEMA, PROPERTY)).isInstanceOf(NotFoundException.class);
         assertThatThrownBy(() -> properties.list(SCHEMA)).isInstanceOf(NotFoundException.class);
         assertThatThrownBy(() -> associations.get(ASSOCIATION)).isInstanceOf(NotFoundException.class);
-        assertThat(schemas.list(PAGE)).noneMatch(schema -> schema.internalName().equals(SCHEMA));
-        assertThat(associations.list(PAGE)).extracting(SchemaAssociationResponse::internalName).doesNotContain(ASSOCIATION);
+        assertThat(schemas.list(PAGE).content()).noneMatch(schema -> schema.internalName().equals(SCHEMA));
+        assertThat(associations.list(PAGE).content()).extracting(SchemaAssociationResponse::internalName).doesNotContain(ASSOCIATION);
     }
 
     private void readEverything() {

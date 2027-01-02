@@ -1,5 +1,6 @@
 package com.ronald.crm.instance.service;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.instance.domain.InstancePropertyValue;
 import com.ronald.crm.instance.domain.SchemaInstance;
 import com.ronald.crm.instance.repository.InstancePropertyValueRepository;
@@ -18,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -36,7 +36,7 @@ public class InstanceQueryService {
     private final InstanceEavQuerySupport querySupport;
     private final EntityManager entityManager;
 
-    public Page<InstanceResponse> query(String schemaInternalName, InstanceQueryRequest request) {
+    public PageDto<InstanceResponse> query(String schemaInternalName, InstanceQueryRequest request) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         Map<String, SchemaProperty> propertiesByName = schemaPropertyRepository.findBySchemaDefinition(schema).stream()
                 .collect(Collectors.toMap(SchemaProperty::getInternalName, p -> p));
@@ -86,7 +86,7 @@ public class InstanceQueryService {
 
         long total = countMatching(schema, filters, propertiesByName);
         List<InstanceResponse> content = instances.stream().map(instance -> toResponse(schema, instance)).toList();
-        return new PageImpl<>(content, PageRequest.of(page, size), total);
+        return PageDto.of(new PageImpl<>(content, PageRequest.of(page, size), total));
     }
 
     private long countMatching(SchemaDefinition schema, List<InstanceFilter> filters, Map<String, SchemaProperty> propertiesByName) {

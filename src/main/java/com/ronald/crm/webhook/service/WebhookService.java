@@ -1,5 +1,6 @@
 package com.ronald.crm.webhook.service;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.config.CacheNames;
 import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.webhook.assembler.WebhookAssembler;
@@ -45,7 +46,7 @@ public class WebhookService {
     }
 
     @Transactional(readOnly = true)
-    public Page<WebhookResponse> list(WebhookEventType eventType, String schemaInternalName, Pageable pageable) {
+    public PageDto<WebhookResponse> list(WebhookEventType eventType, String schemaInternalName, Pageable pageable) {
         Page<Webhook> page;
         if (eventType != null && schemaInternalName != null) {
             page = webhookRepository.findByEventTypeAndSchemaInternalName(eventType, schemaInternalName, pageable);
@@ -56,7 +57,7 @@ public class WebhookService {
         } else {
             page = webhookRepository.findAll(pageable);
         }
-        return page.map(webhookAssembler::toResponse);
+        return PageDto.of(page.map(webhookAssembler::toResponse));
     }
 
     /**

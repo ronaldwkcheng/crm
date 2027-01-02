@@ -1,5 +1,6 @@
 package com.ronald.crm.instance.service;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.common.exception.ValidationException;
@@ -81,8 +82,8 @@ public class InstanceAssociationService {
     }
 
     @Transactional(readOnly = true)
-    public Page<InstanceResponse> listLinked(String schemaInternalName, Long instanceId, String associationInternalName,
-                                              Pageable pageable, AssociationDirection direction) {
+    public PageDto<InstanceResponse> listLinked(String schemaInternalName, Long instanceId, String associationInternalName,
+                                                 Pageable pageable, AssociationDirection direction) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         SchemaInstance pathInstance = findInstance(schema, instanceId);
         AssociationContext ctx = resolveContext(schema, associationInternalName, direction);
@@ -91,8 +92,8 @@ public class InstanceAssociationService {
                 ? instanceAssociationRepository.findByAssociationAndSourceInstance(ctx.association(), pathInstance, pageable)
                 : instanceAssociationRepository.findByAssociationAndTargetInstance(ctx.association(), pathInstance, pageable);
 
-        return links.map(link -> ctx.forward() ? link.getTargetInstance() : link.getSourceInstance())
-                .map(counterpart -> toResponse(ctx.counterpartSchema(), counterpart));
+        return PageDto.of(links.map(link -> ctx.forward() ? link.getTargetInstance() : link.getSourceInstance())
+                .map(counterpart -> toResponse(ctx.counterpartSchema(), counterpart)));
     }
 
     private AssociationContext resolveContext(SchemaDefinition schema, String associationInternalName, AssociationDirection direction) {

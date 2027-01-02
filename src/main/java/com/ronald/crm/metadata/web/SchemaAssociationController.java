@@ -1,8 +1,8 @@
 package com.ronald.crm.metadata.web;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
-import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.metadata.service.SchemaAssociationService;
 import com.ronald.crm.metadata.web.dto.SchemaAssociationBatchUpdateItem;
 import com.ronald.crm.metadata.web.dto.SchemaAssociationCreateRequest;
@@ -42,7 +42,7 @@ public class SchemaAssociationController {
 
     @GetMapping
     public PageDto<SchemaAssociationResponse> list(Pageable pageable) {
-        return PageDto.of(schemaAssociationService.list(pageable));
+        return schemaAssociationService.list(pageable);
     }
 
     @GetMapping("/{internalName}")
