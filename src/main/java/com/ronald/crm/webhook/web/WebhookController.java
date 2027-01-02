@@ -1,6 +1,6 @@
 package com.ronald.crm.webhook.web;
 
-import com.ronald.crm.common.web.PageDto;
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.webhook.domain.WebhookEventType;
 import com.ronald.crm.webhook.service.WebhookService;
 import com.ronald.crm.webhook.web.dto.WebhookCreateRequest;
@@ -36,7 +36,7 @@ public class WebhookController {
             @RequestParam(required = false) WebhookEventType eventType,
             @RequestParam(required = false) String schemaInternalName,
             Pageable pageable) {
-        return PageDto.of(webhookService.list(eventType, schemaInternalName, pageable));
+        return webhookService.list(eventType, schemaInternalName, pageable);
     }
 
     @GetMapping("/{id}")

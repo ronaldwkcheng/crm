@@ -1,5 +1,6 @@
 package com.ronald.crm.metadata.service;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.config.CacheNames;
 import com.ronald.crm.common.exception.NotFoundException;
 import com.ronald.crm.metadata.assembler.EnumTypeAssembler;
@@ -14,7 +15,6 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,8 +45,8 @@ public class EnumTypeService {
 
     @Cacheable(cacheNames = CacheNames.ENUM_TYPE_LISTS, key = "#pageable")
     @Transactional(readOnly = true)
-    public Page<EnumTypeResponse> list(Pageable pageable) {
-        return enumTypeDefinitionRepository.findAll(pageable).map(enumTypeAssembler::toResponse);
+    public PageDto<EnumTypeResponse> list(Pageable pageable) {
+        return PageDto.of(enumTypeDefinitionRepository.findAll(pageable).map(enumTypeAssembler::toResponse));
     }
 
     @Caching(

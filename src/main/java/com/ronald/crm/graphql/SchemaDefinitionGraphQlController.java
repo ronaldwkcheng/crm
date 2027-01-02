@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.common.web.PageDto;
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.metadata.service.SchemaDefinitionService;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionResponse;
@@ -28,7 +28,7 @@ public class SchemaDefinitionGraphQlController {
 
     @QueryMapping
     public PageDto<SchemaDefinitionResponse> schemas(@Argument int page, @Argument int size) {
-        return PageDto.of(schemaDefinitionService.list(PageRequest.of(page, size)));
+        return schemaDefinitionService.list(PageRequest.of(page, size));
     }
 
     @MutationMapping

@@ -3,6 +3,7 @@ package com.ronald.crm.instance.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.exception.ValidationException;
 import com.ronald.crm.instance.web.dto.AggregateFunction;
 import com.ronald.crm.instance.web.dto.FilterOperator;
@@ -27,7 +28,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.domain.Page;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -67,9 +67,9 @@ class InstanceQueryServiceTest {
         InstanceQueryRequest request = new InstanceQueryRequest(
                 List.of(new InstanceFilter("category", FilterOperator.EQ, "A")), null, null, null);
 
-        Page<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
+        PageDto<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
 
-        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.totalElements()).isEqualTo(2);
     }
 
     @Test
@@ -77,9 +77,9 @@ class InstanceQueryServiceTest {
         InstanceQueryRequest request = new InstanceQueryRequest(
                 null, List.of(new InstanceSort("amount", SortDirection.DESC)), 0, 10);
 
-        Page<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
+        PageDto<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
 
-        List<Integer> amounts = page.getContent().stream()
+        List<Integer> amounts = page.content().stream()
                 .map(r -> ((Number) r.properties().get("amount")).intValue())
                 .toList();
         assertThat(amounts).containsExactly(100, 50, 10);
@@ -90,9 +90,9 @@ class InstanceQueryServiceTest {
         InstanceQueryRequest request = new InstanceQueryRequest(
                 null, List.of(new InstanceSort("closeDate", SortDirection.ASC)), 0, 10);
 
-        Page<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
+        PageDto<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
 
-        List<String> dates = page.getContent().stream()
+        List<String> dates = page.content().stream()
                 .map(r -> String.valueOf(r.properties().get("closeDate")))
                 .toList();
         assertThat(dates).containsExactly("2026-01-15", "2026-02-10", "2026-03-01");
@@ -103,9 +103,9 @@ class InstanceQueryServiceTest {
         InstanceQueryRequest request = new InstanceQueryRequest(
                 List.of(new InstanceFilter("amount", FilterOperator.GT, 20)), null, null, null);
 
-        Page<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
+        PageDto<InstanceResponse> page = instanceQueryService.query(SCHEMA, request);
 
-        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.totalElements()).isEqualTo(2);
     }
 
     @Test

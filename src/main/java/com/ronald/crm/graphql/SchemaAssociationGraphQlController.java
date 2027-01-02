@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.common.web.PageDto;
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.metadata.service.SchemaAssociationService;
 import com.ronald.crm.metadata.web.dto.SchemaAssociationCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaAssociationResponse;
@@ -28,7 +28,7 @@ public class SchemaAssociationGraphQlController {
 
     @QueryMapping
     public PageDto<SchemaAssociationResponse> associations(@Argument int page, @Argument int size) {
-        return PageDto.of(schemaAssociationService.list(PageRequest.of(page, size)));
+        return schemaAssociationService.list(PageRequest.of(page, size));
     }
 
     @MutationMapping

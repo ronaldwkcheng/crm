@@ -1,5 +1,6 @@
 package com.ronald.crm.metadata.service;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.config.CacheNames;
 import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.NotFoundException;
@@ -24,7 +25,6 @@ import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,8 +60,8 @@ public class SchemaDefinitionService {
 
     @Cacheable(cacheNames = CacheNames.SCHEMA_LISTS, key = "#pageable")
     @Transactional(readOnly = true)
-    public Page<SchemaDefinitionResponse> list(Pageable pageable) {
-        return schemaDefinitionRepository.findAll(pageable).map(schemaDefinitionAssembler::toResponse);
+    public PageDto<SchemaDefinitionResponse> list(Pageable pageable) {
+        return PageDto.of(schemaDefinitionRepository.findAll(pageable).map(schemaDefinitionAssembler::toResponse));
     }
 
     @Caching(

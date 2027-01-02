@@ -1,5 +1,6 @@
 package com.ronald.crm.instance.service;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.exception.CalculatedPropertyEvaluationException;
 import com.ronald.crm.common.exception.ConflictException;
 import com.ronald.crm.common.exception.NotFoundException;
@@ -91,13 +92,13 @@ public class InstanceService {
     }
 
     @Transactional(readOnly = true)
-    public Page<InstanceResponse> list(String schemaInternalName, Pageable pageable) {
+    public PageDto<InstanceResponse> list(String schemaInternalName, Pageable pageable) {
         SchemaDefinition schema = schemaDefinitionService.findByInternalNameOrThrow(schemaInternalName);
         Page<SchemaInstance> page = schemaInstanceRepository.findBySchemaDefinition(schema, pageable);
-        return page.map(instance -> {
+        return PageDto.of(page.map(instance -> {
             List<InstancePropertyValue> values = instancePropertyValueRepository.findByInstance(instance);
             return toResponse(schema, instance, values);
-        });
+        }));
     }
 
     public InstanceResponse update(String schemaInternalName, Long id, InstanceUpdateRequest request) {

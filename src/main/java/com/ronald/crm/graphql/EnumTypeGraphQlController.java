@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.common.web.PageDto;
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.metadata.service.EnumTypeService;
 import com.ronald.crm.metadata.web.dto.EnumTypeCreateRequest;
 import com.ronald.crm.metadata.web.dto.EnumTypeResponse;
@@ -28,7 +28,7 @@ public class EnumTypeGraphQlController {
 
     @QueryMapping
     public PageDto<EnumTypeResponse> enumTypes(@Argument int page, @Argument int size) {
-        return PageDto.of(enumTypeService.list(PageRequest.of(page, size)));
+        return enumTypeService.list(PageRequest.of(page, size));
     }
 
     @MutationMapping

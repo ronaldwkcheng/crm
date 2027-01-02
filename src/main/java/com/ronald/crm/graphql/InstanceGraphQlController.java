@@ -1,7 +1,7 @@
 package com.ronald.crm.graphql;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.exception.ValidationException;
-import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.graphql.dto.SearchCriteriaInput;
 import com.ronald.crm.instance.service.InstanceQueryService;
 import com.ronald.crm.instance.service.InstanceReportingService;
@@ -44,21 +44,21 @@ public class InstanceGraphQlController {
 
     @QueryMapping
     public PageDto<InstanceResponse> instances(@Argument String schemaInternalName, @Argument int page, @Argument int size) {
-        return PageDto.of(instanceService.list(schemaInternalName, PageRequest.of(page, size)));
+        return instanceService.list(schemaInternalName, PageRequest.of(page, size));
     }
 
     @QueryMapping
     public PageDto<InstanceResponse> searchInstances(@Argument String schemaInternalName, @Argument List<InstanceFilter> filters,
                                                       @Argument List<InstanceSort> sort, @Argument int page, @Argument int size) {
         InstanceQueryRequest request = new InstanceQueryRequest(filters, sort, page, size);
-        return PageDto.of(instanceQueryService.query(schemaInternalName, request));
+        return instanceQueryService.query(schemaInternalName, request);
     }
 
     @QueryMapping
     public PageDto<InstanceResponse> searchInstancesByCriteria(@Argument String schemaInternalName, @Argument SearchCriteriaInput criteria,
                                                                 @Argument List<InstanceSort> sort, @Argument int page, @Argument int size) {
         InstanceSearchRequest request = new InstanceSearchRequest(toSearchCriteria(criteria), sort, page, size);
-        return PageDto.of(instanceSearchService.search(schemaInternalName, request));
+        return instanceSearchService.search(schemaInternalName, request);
     }
 
     @QueryMapping
