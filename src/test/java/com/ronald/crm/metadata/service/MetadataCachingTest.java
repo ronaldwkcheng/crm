@@ -2,6 +2,7 @@ package com.ronald.crm.metadata.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.common.config.CacheNames;
 import com.ronald.crm.metadata.domain.PropertyType;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
@@ -14,7 +15,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,13 +60,13 @@ class MetadataCachingTest {
 
         schemaDefinitionService.create(new SchemaDefinitionCreateRequest("Cache List Test", internalName, null, null));
 
-        Page<SchemaDefinitionResponse> first = schemaDefinitionService.list(pageable);
-        Page<SchemaDefinitionResponse> cached = schemaDefinitionService.list(pageable);
+        PageDto<SchemaDefinitionResponse> first = schemaDefinitionService.list(pageable);
+        PageDto<SchemaDefinitionResponse> cached = schemaDefinitionService.list(pageable);
 
-        assertThat(cached.getContent()).extracting("internalName").contains(internalName);
-        assertThat(cached.getTotalElements()).isEqualTo(first.getTotalElements());
-        assertThat(cached.getNumber()).isEqualTo(first.getNumber());
-        assertThat(cached.getSize()).isEqualTo(first.getSize());
+        assertThat(cached.content()).extracting("internalName").contains(internalName);
+        assertThat(cached.totalElements()).isEqualTo(first.totalElements());
+        assertThat(cached.number()).isEqualTo(first.number());
+        assertThat(cached.size()).isEqualTo(first.size());
     }
 
     @Test

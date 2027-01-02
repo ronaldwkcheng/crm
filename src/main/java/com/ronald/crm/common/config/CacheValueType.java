@@ -1,10 +1,10 @@
 package com.ronald.crm.common.config;
 
+import com.ronald.crm.common.PageDto;
 import com.ronald.crm.metadata.web.dto.*;
 import com.ronald.crm.webhook.service.WebhookSubscriber;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageImpl;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.type.TypeFactory;
 
@@ -23,7 +23,7 @@ enum CacheValueType {
     SCHEMAS(CacheNames.SCHEMAS,
             types -> types.constructType(SchemaDefinitionResponse.class)),
     SCHEMA_LISTS(CacheNames.SCHEMA_LISTS,
-            types -> types.constructParametricType(PageImpl.class, SchemaDefinitionResponse.class)),
+            types -> types.constructParametricType(PageDto.class, SchemaDefinitionResponse.class)),
     SCHEMA_PROPERTIES(CacheNames.SCHEMA_PROPERTIES,
             types -> types.constructType(SchemaPropertyResponse.class)),
     SCHEMA_PROPERTY_LISTS(CacheNames.SCHEMA_PROPERTY_LISTS,
@@ -32,13 +32,13 @@ enum CacheValueType {
             types -> types.constructType(EnumTypeResponse.class)),
     ENUM_TYPE_LISTS(CacheNames.ENUM_TYPE_LISTS,
             types ->
-                    types.constructParametricType(PageImpl.class, EnumTypeResponse.class)),
+                    types.constructParametricType(PageDto.class, EnumTypeResponse.class)),
     ENUM_VALUE_LISTS(CacheNames.ENUM_VALUE_LISTS,
             types -> types.constructCollectionType(List.class, EnumValueResponse.class)),
     ASSOCIATIONS(CacheNames.ASSOCIATIONS,
             types -> types.constructType(SchemaAssociationResponse.class)),
     ASSOCIATION_LISTS(CacheNames.ASSOCIATION_LISTS,
-            types -> types.constructParametricType(PageImpl.class, SchemaAssociationResponse.class)),
+            types -> types.constructParametricType(PageDto.class, SchemaAssociationResponse.class)),
     WEBHOOK_SUBSCRIBERS(CacheNames.WEBHOOK_SUBSCRIBERS,
             types -> types.constructCollectionType(List.class, WebhookSubscriber.class));
 
