@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.graphql.dto.PageDto;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.metadata.service.EnumTypeService;
 import com.ronald.crm.metadata.web.dto.EnumTypeCreateRequest;
 import com.ronald.crm.metadata.web.dto.EnumTypeResponse;

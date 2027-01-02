@@ -152,6 +152,17 @@ body instead of query params, `/query` and `/search`, cap `size` at `crm.search.
 (default `500`, in `application.properties`) — a request asking for more is a 400, since either
 could otherwise match and try to return thousands of instances in one page.
 
+Every paginated response is a `PageDto`, not Spring Data's `Page` serialized as-is (which Spring
+Boot warns against at startup: that JSON layout is an internal implementation detail, not a
+stable contract):
+
+```json
+{ "content": [ ... ], "totalElements": 42, "totalPages": 3, "number": 0, "size": 20 }
+```
+
+This is the same shape GraphQL's `*Page` types use, so both transports return identical
+pagination fields for the same query.
+
 Every **batch** endpoint takes a JSON array and returns a `BatchResult`, processing each
 item independently (HubSpot-style partial success — one bad item never fails the rest):
 

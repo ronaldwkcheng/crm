@@ -1,6 +1,6 @@
 package com.ronald.crm.graphql;
 
-import com.ronald.crm.graphql.dto.PageDto;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.metadata.service.SchemaDefinitionService;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionResponse;

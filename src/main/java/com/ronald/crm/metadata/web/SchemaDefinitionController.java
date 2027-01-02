@@ -2,6 +2,7 @@ package com.ronald.crm.metadata.web;
 
 import com.ronald.crm.common.web.BatchExecutor;
 import com.ronald.crm.common.web.BatchResult;
+import com.ronald.crm.common.web.PageDto;
 import com.ronald.crm.metadata.service.SchemaDefinitionService;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionBatchUpdateItem;
 import com.ronald.crm.metadata.web.dto.SchemaDefinitionCreateRequest;
@@ -11,7 +12,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.Validator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -41,8 +41,8 @@ public class SchemaDefinitionController {
     }
 
     @GetMapping
-    public Page<SchemaDefinitionResponse> list(Pageable pageable) {
-        return schemaDefinitionService.list(pageable);
+    public PageDto<SchemaDefinitionResponse> list(Pageable pageable) {
+        return PageDto.of(schemaDefinitionService.list(pageable));
     }
 
     @GetMapping("/{internalName}")
